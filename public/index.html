@@ -7,6 +7,11 @@
   <title>Smart-Trolley · Industries</title>
   <link rel="stylesheet" href="/styles.css?v=5">
   <script src="/app.js?v=5" defer></script>
+
+<!-- ST_BRIGHT_HEAD_START -->
+<link rel="stylesheet" href="bright-theme.css?v=6">
+<!-- ST_BRIGHT_HEAD_END -->
+
 </head>
 <body>
   <div class="app-frame">
@@ -234,6 +239,95 @@
 })();
 </script>
 <!-- ST_CAM_FIX_END -->
+
+
+<!-- ST_BRIGHT_BODY_START -->
+<script id="st-bright-tagger">
+(function () {
+  function tagTheme() {
+    var all = Array.prototype.slice.call(document.querySelectorAll('aside, header, div, section, nav, button'));
+    // 1. Sidebar
+    var sidebar = document.querySelector('aside');
+    if (!sidebar) {
+      sidebar = all.find(function (el) {
+        var t = el.textContent || '';
+        return el.offsetWidth > 160 && el.offsetWidth < 360 && t.indexOf('Command Center') !== -1 && t.indexOf('Limits & Settings') !== -1;
+      });
+    }
+    if (sidebar) {
+      sidebar.setAttribute('data-st-sidebar', 'true');
+      var sNodes = sidebar.querySelectorAll('*');
+      for (var i = 0; i < sNodes.length; i++) {
+        var n = sNodes[i];
+        var txt = (n.textContent || '').trim();
+        if (txt === 'ST' && n.children.length === 0) n.setAttribute('data-st-logo-badge', 'true');
+        if (txt.indexOf('Operations service online') !== -1 && txt.indexOf('Command Center') === -1 && n.offsetHeight < 120) {
+          n.setAttribute('data-st-sidebar-status', 'true');
+        }
+      }
+    }
+
+    // 2. Topbar
+    var topbar = document.querySelector('header');
+    if (!topbar) {
+      topbar = all.find(function (el) {
+        var t = el.textContent || '';
+        return el.offsetHeight > 40 && el.offsetHeight < 110 && t.indexOf('ACTIVE PICK') !== -1 && t.indexOf('API CONNECTED') !== -1;
+      });
+    }
+    if (topbar) topbar.setAttribute('data-st-topbar', 'true');
+
+    // 3. KPI 4-card grid
+    var kpiCell = all.find(function (el) {
+      return el.children.length === 0 && (el.textContent || '').trim().toUpperCase() === 'TOTAL ITEMS';
+    });
+    if (kpiCell) {
+      var p = kpiCell.parentElement;
+      for (var d = 0; d < 6 && p && p !== document.body; d++) {
+        if (p.children.length === 4 && (p.textContent || '').indexOf('TROLLEY STATUS') !== -1) {
+          p.setAttribute('data-st-kpi-grid', 'true');
+          break;
+        }
+        p = p.parentElement;
+      }
+    }
+
+    // 4. Floating pill & Vibrant Buttons
+    var btns = document.querySelectorAll('button');
+    for (var b = 0; b < btns.length; b++) {
+      var btn = btns[b];
+      if (sidebar && sidebar.contains(btn)) continue;
+      var bt = (btn.textContent || '').trim().toLowerCase();
+      if (bt.indexOf('complete & dispatch') !== -1 || bt === 'quick scan' || bt.indexOf('quick scan') !== -1) {
+        btn.setAttribute('data-st-btn', 'orange');
+        var fp = btn.parentElement;
+        for (var k = 0; k < 3 && fp && fp !== document.body; k++) {
+          if (getComputedStyle(fp).position === 'fixed') {
+            fp.setAttribute('data-st-fab', 'true');
+            break;
+          }
+          fp = fp.parentElement;
+        }
+      } else if (
+        bt.indexOf('scan / add') !== -1 ||
+        bt.indexOf('add 1 to trolley') !== -1 ||
+        bt.indexOf('generate recommendation') !== -1 ||
+        bt.indexOf('apply limits') !== -1
+      ) {
+        btn.setAttribute('data-st-btn', 'cobalt');
+      }
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', tagTheme);
+  } else {
+    tagTheme();
+  }
+  new MutationObserver(tagTheme).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
+<!-- ST_BRIGHT_BODY_END -->
 
 </body>
 </html>

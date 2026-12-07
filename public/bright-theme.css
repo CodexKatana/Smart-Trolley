@@ -1,0 +1,169 @@
+/* Smart-Trolley Bright Electric Cobalt + Solar Orange Theme */
+:root {
+  --ivory: #eff6ff;
+  --green: #1d4ed8;
+  --green-dark: #1d4ed8;
+  --green-pale: #dbeafe;
+}
+
+/* Vibrant luminous page canvas + top rainbow-tech accent stripe */
+html, body {
+  background: linear-gradient(135deg, #eff6ff 0%, #ecfeff 50%, #fff7ed 100%) !important;
+  color: #0f172a !important;
+}
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 50%, #f97316 100%);
+  z-index: 9999;
+  pointer-events: none;
+}
+
+/* Bold Electric Cobalt Sidebar */
+[data-st-sidebar] {
+  background: linear-gradient(180deg, #1d4ed8 0%, #2563eb 52%, #0284c7 100%) !important;
+  border-right: none !important;
+  box-shadow: 6px 0 28px rgba(29, 78, 216, 0.18) !important;
+  color: #ffffff !important;
+}
+[data-st-sidebar] * {
+  color: rgba(255, 255, 255, 0.92);
+}
+[data-st-sidebar] [data-st-logo-badge] {
+  background: linear-gradient(135deg, #f97316 0%, #f59e0b 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(249, 115, 22, 0.45) !important;
+  border-radius: 12px !important;
+}
+[data-st-sidebar] button,
+[data-st-sidebar] a {
+  color: rgba(255, 255, 255, 0.92) !important;
+  background: transparent !important;
+  border-radius: 12px !important;
+  transition: all 0.18s ease !important;
+}
+[data-st-sidebar] button:hover,
+[data-st-sidebar] a:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+[data-st-sidebar] .active,
+[data-st-sidebar] .is-active,
+[data-st-sidebar] [aria-current="page"],
+[data-st-sidebar] [aria-selected="true"],
+[data-st-sidebar] [data-active="true"] {
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18) !important;
+}
+[data-st-sidebar] .active *,
+[data-st-sidebar] .is-active *,
+[data-st-sidebar] [aria-current="page"] *,
+[data-st-sidebar] [aria-selected="true"] *,
+[data-st-sidebar] [data-active="true"] * {
+  color: #1d4ed8 !important;
+}
+[data-st-sidebar] [data-st-sidebar-status] {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  backdrop-filter: blur(8px);
+}
+
+/* Crisp White Top Header Bar */
+[data-st-topbar] {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-bottom: 1.5px solid #dbeafe !important;
+  backdrop-filter: blur(12px);
+}
+
+/* Bright Gradient Hero Accent Text */
+h1 span, h1 em, h1 strong {
+  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 55%, #f97316 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+/* Colorful Top-Accent KPI Cards */
+[data-st-kpi-grid] > * {
+  background: #ffffff !important;
+  border: 1.5px solid #dbeafe !important;
+  border-radius: 18px !important;
+  box-shadow: 0 10px 26px -10px rgba(37, 99, 235, 0.18) !important;
+  position: relative !important;
+  overflow: hidden !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+[data-st-kpi-grid] > *:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -10px rgba(37, 99, 235, 0.28) !important;
+}
+[data-st-kpi-grid] > *:nth-child(1) { border-top: 4px solid #2563eb !important; }
+[data-st-kpi-grid] > *:nth-child(2) { border-top: 4px solid #f97316 !important; }
+[data-st-kpi-grid] > *:nth-child(3) { border-top: 4px solid #8b5cf6 !important; }
+[data-st-kpi-grid] > *:nth-child(4) { border-top: 4px solid #10b981 !important; }
+
+/* Bright Optical Camera Bar */
+[data-st-cam-bar] {
+  background: linear-gradient(90deg, #ffffff 0%, #f0f9ff 100%) !important;
+  border: 2px solid #93c5fd !important;
+  box-shadow: 0 10px 26px -12px rgba(37, 99, 235, 0.26) !important;
+}
+[data-st-cam-bar][data-st-cam-mode="alert"] {
+  background: linear-gradient(90deg, #ffffff 0%, #fef2f2 100%) !important;
+  border-color: #f87171 !important;
+}
+[data-st-cam-bar][data-st-cam-mode="warn"] {
+  background: linear-gradient(90deg, #ffffff 0%, #fffbeb 100%) !important;
+  border-color: #fbbf24 !important;
+}
+[data-st-cam-role="kicker"] { color: #2563eb !important; }
+[data-st-cam-role="status"] { background: #dcfce7 !important; color: #047857 !important; }
+[data-st-cam-role="live"] { background: #e0f2fe !important; color: #0369a1 !important; border-color: #7dd3fc !important; }
+
+/* Vibrant Solar Orange & Electric Cobalt Action Buttons */
+[data-st-btn="orange"] {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 20px -4px rgba(249, 115, 22, 0.5) !important;
+}
+[data-st-btn="orange"]:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+[data-st-btn="cobalt"] {
+  background: linear-gradient(135deg, #2563eb 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.45) !important;
+}
+[data-st-btn="cobalt"]:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+/* Bright Floating Pill */
+[data-st-fab] {
+  background: #ffffff !important;
+  border: 2px solid #93c5fd !important;
+  box-shadow: 0 14px 34px rgba(37, 99, 235, 0.24) !important;
+}
+
+/* Crisp Inputs & Cards */
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+  border-color: #bfdbfe !important;
+  background-color: #ffffff !important;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16) !important;
+  outline: none !important;
+}
