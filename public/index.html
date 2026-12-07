@@ -3,14 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F6F5F0">
+  <meta name="theme-color" content="#080D18">
   <title>Smart-Trolley · Industries</title>
-  <link rel="stylesheet" href="/styles.css?v=8">
+  <link rel="stylesheet" href="/styles.css?v=9">
   <script src="/app.js?v=8" defer></script>
-
-<!-- ST_BRIGHT_HEAD_START -->
-<link rel="stylesheet" href="bright-theme.css?v=6">
-<!-- ST_BRIGHT_HEAD_END -->
 
 </head>
 <body>
@@ -120,20 +116,20 @@
     flex-wrap: wrap !important;
     align-items: center !important;
     gap: 14px 20px !important;
-    background: #ffffff !important;
-    border: 1px solid rgba(22, 42, 31, 0.1) !important;
+    background: linear-gradient(110deg, rgba(21, 33, 56, .9), var(--surface)) !important;
+    border: 1px solid var(--hairline) !important;
     border-radius: 16px !important;
     padding: 14px 20px !important;
     margin: 0 0 20px 0 !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+    box-shadow: var(--specular), var(--card-shadow) !important;
   }
   [data-st-cam-bar][data-st-cam-mode="alert"] {
     border-color: rgba(220, 38, 38, 0.35) !important;
-    background: #fffbfb !important;
+    background: var(--red-wash) !important;
   }
   [data-st-cam-bar][data-st-cam-mode="warn"] {
     border-color: rgba(217, 119, 6, 0.35) !important;
-    background: #fffdf7 !important;
+    background: var(--amber-wash) !important;
   }
   [data-st-cam-bar] > div {
     display: flex !important;
@@ -154,7 +150,7 @@
     font-size: 11px !important;
     font-weight: 700 !important;
     letter-spacing: 0.08em !important;
-    color: #64748b !important;
+    color: var(--muted) !important;
     text-transform: uppercase !important;
   }
   [data-st-cam-role="status"] {
@@ -165,20 +161,20 @@
     font-size: 11px !important;
     font-weight: 700 !important;
     letter-spacing: 0.05em !important;
-    background: #e6f4ea !important;
-    color: #166534 !important;
+    background: var(--green-wash) !important;
+    color: #6EE7B7 !important;
   }
   [data-st-cam-mode="warn"] [data-st-cam-role="status"] {
-    background: #fef3c7 !important;
-    color: #92400e !important;
+    background: var(--amber-wash) !important;
+    color: #FCD34D !important;
   }
   [data-st-cam-mode="alert"] [data-st-cam-role="status"] {
-    background: #fee2e2 !important;
-    color: #991b1b !important;
+    background: var(--red-wash) !important;
+    color: #FCA5A5 !important;
   }
   [data-st-cam-role="desc"] {
     font-size: 13px !important;
-    color: #475569 !important;
+    color: var(--muted) !important;
     font-weight: 400 !important;
   }
   [data-st-cam-bar] > div [data-st-cam-role="desc"] {
@@ -192,14 +188,14 @@
     font-size: 11px !important;
     font-weight: 700 !important;
     letter-spacing: 0.08em !important;
-    background: #ecfdf5 !important;
-    color: #15803d !important;
-    border: 1px solid #bbf7d0 !important;
+    background: var(--green-wash) !important;
+    color: #6EE7B7 !important;
+    border: 1px solid rgba(16, 185, 129, .3) !important;
   }
   [data-st-cam-mode="alert"] [data-st-cam-role="live"] {
-    background: #fef2f2 !important;
-    color: #b91c1c !important;
-    border-color: #fecaca !important;
+    background: var(--red-wash) !important;
+    color: #FCA5A5 !important;
+    border-color: rgba(239, 68, 68, .42) !important;
   }
 </style>
 <script id="st-cam-fix-script">
@@ -266,94 +262,6 @@
 </script>
 <!-- ST_CAM_FIX_END -->
 
-
-<!-- ST_BRIGHT_BODY_START -->
-<script id="st-bright-tagger">
-(function () {
-  function tagTheme() {
-    var all = Array.prototype.slice.call(document.querySelectorAll('aside, header, div, section, nav, button'));
-    // 1. Sidebar
-    var sidebar = document.querySelector('aside');
-    if (!sidebar) {
-      sidebar = all.find(function (el) {
-        var t = el.textContent || '';
-        return el.offsetWidth > 160 && el.offsetWidth < 360 && t.indexOf('Command Center') !== -1 && t.indexOf('Limits & Settings') !== -1;
-      });
-    }
-    if (sidebar) {
-      sidebar.setAttribute('data-st-sidebar', 'true');
-      var sNodes = sidebar.querySelectorAll('*');
-      for (var i = 0; i < sNodes.length; i++) {
-        var n = sNodes[i];
-        var txt = (n.textContent || '').trim();
-        if (txt === 'ST' && n.children.length === 0) n.setAttribute('data-st-logo-badge', 'true');
-        if (txt.indexOf('Operations service online') !== -1 && txt.indexOf('Command Center') === -1 && n.offsetHeight < 120) {
-          n.setAttribute('data-st-sidebar-status', 'true');
-        }
-      }
-    }
-
-    // 2. Topbar
-    var topbar = document.querySelector('header');
-    if (!topbar) {
-      topbar = all.find(function (el) {
-        var t = el.textContent || '';
-        return el.offsetHeight > 40 && el.offsetHeight < 110 && t.indexOf('ACTIVE PICK') !== -1 && t.indexOf('API CONNECTED') !== -1;
-      });
-    }
-    if (topbar) topbar.setAttribute('data-st-topbar', 'true');
-
-    // 3. KPI 4-card grid
-    var kpiCell = all.find(function (el) {
-      return el.children.length === 0 && (el.textContent || '').trim().toUpperCase() === 'TOTAL ITEMS';
-    });
-    if (kpiCell) {
-      var p = kpiCell.parentElement;
-      for (var d = 0; d < 6 && p && p !== document.body; d++) {
-        if (p.children.length === 4 && (p.textContent || '').indexOf('TROLLEY STATUS') !== -1) {
-          p.setAttribute('data-st-kpi-grid', 'true');
-          break;
-        }
-        p = p.parentElement;
-      }
-    }
-
-    // 4. Floating pill & Vibrant Buttons
-    var btns = document.querySelectorAll('button');
-    for (var b = 0; b < btns.length; b++) {
-      var btn = btns[b];
-      if (sidebar && sidebar.contains(btn)) continue;
-      var bt = (btn.textContent || '').trim().toLowerCase();
-      if (bt.indexOf('complete & dispatch') !== -1 || bt === 'quick scan' || bt.indexOf('quick scan') !== -1) {
-        btn.setAttribute('data-st-btn', 'orange');
-        var fp = btn.parentElement;
-        for (var k = 0; k < 3 && fp && fp !== document.body; k++) {
-          if (getComputedStyle(fp).position === 'fixed') {
-            fp.setAttribute('data-st-fab', 'true');
-            break;
-          }
-          fp = fp.parentElement;
-        }
-      } else if (
-        bt.indexOf('scan / add') !== -1 ||
-        bt.indexOf('add 1 to trolley') !== -1 ||
-        bt.indexOf('generate recommendation') !== -1 ||
-        bt.indexOf('apply limits') !== -1
-      ) {
-        btn.setAttribute('data-st-btn', 'cobalt');
-      }
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', tagTheme);
-  } else {
-    tagTheme();
-  }
-  new MutationObserver(tagTheme).observe(document.body, { childList: true, subtree: true });
-})();
-</script>
-<!-- ST_BRIGHT_BODY_END -->
 
 </body>
 </html>
