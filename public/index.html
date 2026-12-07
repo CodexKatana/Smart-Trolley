@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F6F5F0">
   <title>Smart-Trolley · Industries</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=2">
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -40,7 +40,7 @@
         <section class="view active" id="view-command" data-title="COMMAND CENTER">
           <div class="page-heading"><div><div class="eyebrow"><i></i> OPERATIONS / TROLLEY CONTROL</div><h1>Pick with <em>precision.</em></h1><p>One clear view of the active industrial pick.</p></div><div class="heading-actions"><span class="page-stamp"><i></i> LIVE SESSION <b id="sessionDate">TODAY</b></span><button id="dispatchButton" class="button dispatch-button mutation" data-busy-label="Verifying…" type="button">Complete &amp; Dispatch Pick <span>↗</span></button></div></div>
           <section id="opticalBar" class="optical-bar" data-optical-state="ready" aria-live="polite" aria-label="Optical scan station status">
-            <div class="optical-hardware" aria-hidden="true"><svg viewBox="0 0 340 54" role="img"><defs><linearGradient id="barBody" x1="0" x2="1"><stop stop-color="#29362e"/><stop offset=".5" stop-color="#17231c"/><stop offset="1" stop-color="#303b32"/></linearGradient><radialGradient id="lensGlass"><stop stop-color="#7fbea0" stop-opacity=".8"/><stop offset=".5" stop-color="#304e41"/><stop offset="1" stop-color="#121b17"/></radialGradient></defs><rect x="2" y="4" width="336" height="46" rx="13" fill="url(#barBody)" stroke="#536256"/><path d="M21 13h298" stroke="#718073" stroke-opacity=".3"/><circle cx="112" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="112" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="112" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><circle cx="228" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="228" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="228" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><path d="M18 39h36m232 0h36" stroke="#738174" stroke-opacity=".4" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+            <div class="optical-hardware" aria-hidden="true"><svg width="160" height="44" viewBox="0 0 340 54" role="img"><defs><linearGradient id="barBody" x1="0" x2="1"><stop stop-color="#29362e"/><stop offset=".5" stop-color="#17231c"/><stop offset="1" stop-color="#303b32"/></linearGradient><radialGradient id="lensGlass"><stop stop-color="#7fbea0" stop-opacity=".8"/><stop offset=".5" stop-color="#304e41"/><stop offset="1" stop-color="#121b17"/></radialGradient></defs><rect x="2" y="4" width="336" height="46" rx="13" fill="url(#barBody)" stroke="#536256"/><path d="M21 13h298" stroke="#718073" stroke-opacity=".3"/><circle cx="112" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="112" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="112" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><circle cx="228" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="228" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="228" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><path d="M18 39h36m232 0h36" stroke="#738174" stroke-opacity=".4" stroke-width="1.5" stroke-linecap="round"/></svg></div>
             <div class="optical-copy"><span class="optical-eyebrow">OPTICAL CAMERA BAR <i>·</i> DUAL LENS</span><b id="opticalLabel">READY / VERIFIED</b><small id="opticalDetail">Scan station clear · all picked items accounted for</small></div>
             <div class="optical-signal"><span id="opticalLed" class="optical-led"></span><b id="opticalSignal">LIVE</b></div>
           </section>
@@ -81,5 +81,160 @@
     <dialog id="manifestDialog" class="manifest-dialog" aria-labelledby="manifestTitle"><form method="dialog"><button class="modal-close" aria-label="Close manifest">×</button></form><div class="manifest-mark">✓</div><div class="modal-eyebrow">PICK COMPLETE · DISPATCH VERIFIED</div><h2 id="manifestTitle">Pick Dispatched</h2><p class="manifest-subtitle">Manifest Ready</p><div class="manifest-grid"><span>SHIFT LABEL</span><b id="manifestShift">—</b><span>TOTAL ITEMS</span><b id="manifestItems">—</b><span>TOTAL WEIGHT</span><b id="manifestWeight">—</b><span>TOTAL COST</span><b id="manifestCost">—</b><span>STATUS</span><b id="manifestStatus">—</b></div><button id="freshPickButton" class="button primary fresh-pick-button mutation" data-busy-label="Starting…" type="button">Start a fresh pick <span>↗</span></button></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </div>
+
+<!-- ST_CAM_FIX_START -->
+<style id="st-cam-fix-style">
+  [data-st-cam-bar] {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 14px 20px !important;
+    background: #ffffff !important;
+    border: 1px solid rgba(22, 42, 31, 0.1) !important;
+    border-radius: 16px !important;
+    padding: 14px 20px !important;
+    margin: 0 0 20px 0 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  }
+  [data-st-cam-bar][data-st-cam-mode="alert"] {
+    border-color: rgba(220, 38, 38, 0.35) !important;
+    background: #fffbfb !important;
+  }
+  [data-st-cam-bar][data-st-cam-mode="warn"] {
+    border-color: rgba(217, 119, 6, 0.35) !important;
+    background: #fffdf7 !important;
+  }
+  [data-st-cam-bar] > div {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px 12px !important;
+  }
+  [data-st-cam-bar] > div:has([data-st-cam-role="kicker"]) {
+    flex: 1 1 280px !important;
+    min-width: 0 !important;
+  }
+  [data-st-cam-bar] > :has([data-st-cam-role="live"]):not(:has([data-st-cam-role="kicker"])),
+  [data-st-cam-bar] > [data-st-cam-role="live"] {
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
+  }
+  [data-st-cam-role="kicker"] {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    color: #64748b !important;
+    text-transform: uppercase !important;
+  }
+  [data-st-cam-role="status"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 3px 10px !important;
+    border-radius: 999px !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.05em !important;
+    background: #e6f4ea !important;
+    color: #166534 !important;
+  }
+  [data-st-cam-mode="warn"] [data-st-cam-role="status"] {
+    background: #fef3c7 !important;
+    color: #92400e !important;
+  }
+  [data-st-cam-mode="alert"] [data-st-cam-role="status"] {
+    background: #fee2e2 !important;
+    color: #991b1b !important;
+  }
+  [data-st-cam-role="desc"] {
+    font-size: 13px !important;
+    color: #475569 !important;
+    font-weight: 400 !important;
+  }
+  [data-st-cam-bar] > div [data-st-cam-role="desc"] {
+    flex-basis: 100% !important;
+  }
+  [data-st-cam-role="live"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 4px 12px !important;
+    border-radius: 999px !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    background: #ecfdf5 !important;
+    color: #15803d !important;
+    border: 1px solid #bbf7d0 !important;
+  }
+  [data-st-cam-mode="alert"] [data-st-cam-role="live"] {
+    background: #fef2f2 !important;
+    color: #b91c1c !important;
+    border-color: #fecaca !important;
+  }
+</style>
+<script id="st-cam-fix-script">
+(function () {
+  function applyCamFix() {
+    var svgs = Array.prototype.slice.call(document.querySelectorAll('svg'));
+    var bar = null, camSvg = null;
+    for (var i = 0; i < svgs.length; i++) {
+      var p = svgs[i].parentElement;
+      for (var d = 0; d < 4 && p && p !== document.body; d++) {
+        if ((p.textContent || '').indexOf('OPTICAL CAMERA BAR') !== -1 && !p.querySelector('table')) {
+          bar = p;
+          camSvg = svgs[i];
+          break;
+        }
+        p = p.parentElement;
+      }
+      if (bar) break;
+    }
+    if (!bar || !camSvg) return;
+
+    bar.setAttribute('data-st-cam-bar', 'true');
+    camSvg.setAttribute('width', '150');
+    camSvg.setAttribute('height', '44');
+    camSvg.style.cssText = 'width:150px!important;height:44px!important;max-width:150px!important;display:block!important;flex-shrink:0!important;';
+    if (camSvg.parentElement && camSvg.parentElement !== bar) {
+      camSvg.parentElement.style.cssText = 'width:auto!important;flex-shrink:0!important;display:flex!important;align-items:center!important;';
+    }
+
+    function sync() {
+      var txt = (bar.textContent || '').toUpperCase();
+      var mode = (txt.indexOf('ALERT') !== -1 || txt.indexOf('REFUSED') !== -1 || txt.indexOf('HOLD') !== -1)
+        ? 'alert'
+        : (txt.indexOf('NEAR LIMIT') !== -1 ? 'warn' : 'ready');
+      bar.setAttribute('data-st-cam-mode', mode);
+
+      var nodes = bar.querySelectorAll('*');
+      for (var j = 0; j < nodes.length; j++) {
+        var el = nodes[j];
+        if (el.closest('svg') || el.children.length > 0) continue;
+        var t = (el.textContent || '').trim().toUpperCase();
+        if (!t) continue;
+        if (t.indexOf('OPTICAL CAMERA BAR') !== -1) {
+          el.setAttribute('data-st-cam-role', 'kicker');
+        } else if (t.length <= 24 && (t.indexOf('READY') !== -1 || t.indexOf('VERIFIED') !== -1 || t.indexOf('ALERT') !== -1 || t.indexOf('REFUSED') !== -1 || t.indexOf('NEAR LIMIT') !== -1)) {
+          el.setAttribute('data-st-cam-role', 'status');
+        } else if (t === 'LIVE' || t === 'HOLD') {
+          el.setAttribute('data-st-cam-role', 'live');
+        } else if (t.length > 12) {
+          el.setAttribute('data-st-cam-role', 'desc');
+        }
+      }
+    }
+
+    sync();
+    new MutationObserver(sync).observe(bar, { subtree: true, childList: true, characterData: true });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyCamFix);
+  } else {
+    applyCamFix();
+  }
+})();
+</script>
+<!-- ST_CAM_FIX_END -->
+
 </body>
 </html>
+
