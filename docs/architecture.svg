@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">Smart-Trolley stateless API architecture</title>
+  <desc id="desc">A vanilla web client sends trolley state to one Express deployment. The deployment serves static files, validates and evaluates trolley requests through trolleyEngine.js, and optionally requests Gemini or OpenAI recommendations. The app has no database and uses a deterministic recommendation fallback.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L9 4 L0 8 Z" fill="#14532D"/></marker>
+    <marker id="arrowMuted" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L9 4 L0 8 Z" fill="#6D7B70"/></marker>
+  </defs>
+  <rect width="1200" height="760" rx="28" fill="#F6F5F0"/>
+  <text x="64" y="70" fill="#657268" font-family="Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="2.2">SMART-TROLLEY / INDUSTRIES</text>
+  <text x="64" y="126" fill="#202A23" font-family="Arial, sans-serif" font-size="34" font-weight="700">Stateless API architecture</text>
+  <text x="64" y="158" fill="#657268" font-family="Arial, sans-serif" font-size="16">One Express deployment. Client-supplied trolley state. No database.</text>
+
+  <rect x="54" y="252" width="250" height="240" rx="18" fill="#FFFFFF" stroke="#E0E6DE" stroke-width="1.5"/>
+  <rect x="76" y="276" width="42" height="42" rx="12" fill="#EAF1E8"/>
+  <path d="M87 287h20v19H87zM91 310h12M92 293h10M92 298h10" fill="none" stroke="#14532D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="76" y="354" fill="#14532D" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.3">CLIENT</text>
+  <text x="76" y="384" fill="#202A23" font-family="Arial, sans-serif" font-size="20" font-weight="700">Smart-Trolley UI</text>
+  <text x="76" y="414" fill="#657268" font-family="Arial, sans-serif" font-size="14">Vanilla HTML, CSS, JS</text>
+  <text x="76" y="440" fill="#657268" font-family="Arial, sans-serif" font-size="14">6 operational views</text>
+  <text x="76" y="466" fill="#657268" font-family="Arial, sans-serif" font-size="14">State sent with each request</text>
+
+  <path d="M304 374h66" fill="none" stroke="#14532D" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="314" y="356" fill="#657268" font-family="Arial, sans-serif" font-size="11" font-weight="700">JSON API</text>
+
+  <rect x="382" y="190" width="502" height="378" rx="24" fill="#F1F4EE" stroke="#14532D" stroke-width="2" stroke-dasharray="8 7"/>
+  <rect x="408" y="210" width="270" height="28" rx="14" fill="#14532D"/>
+  <text x="426" y="229" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">SINGLE NODE.JS DEPLOYMENT</text>
+
+  <rect x="408" y="270" width="210" height="248" rx="16" fill="#FFFFFF" stroke="#DCE4D9" stroke-width="1.5"/>
+  <text x="430" y="306" fill="#758177" font-family="Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.1">EXPRESS / SERVER.JS</text>
+  <text x="430" y="344" fill="#202A23" font-family="Arial, sans-serif" font-size="19" font-weight="700">Static + API</text>
+  <text x="430" y="376" fill="#657268" font-family="Arial, sans-serif" font-size="13">GET /api/catalog</text>
+  <text x="430" y="400" fill="#657268" font-family="Arial, sans-serif" font-size="13">POST /api/trolley/evaluate</text>
+  <text x="430" y="424" fill="#657268" font-family="Arial, sans-serif" font-size="13">POST /api/trolley/analyze</text>
+  <text x="430" y="468" fill="#14532D" font-family="Arial, sans-serif" font-size="12" font-weight="700">Serves public/</text>
+  <text x="430" y="490" fill="#14532D" font-family="Arial, sans-serif" font-size="12" font-weight="700">Relative API paths</text>
+
+  <path d="M618 390h24" fill="none" stroke="#14532D" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="648" y="270" width="210" height="248" rx="16" fill="#FFFFFF" stroke="#DCE4D9" stroke-width="1.5"/>
+  <text x="670" y="306" fill="#758177" font-family="Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.1">TROLLEY ENGINE</text>
+  <text x="670" y="344" fill="#202A23" font-family="Arial, sans-serif" font-size="19" font-weight="700">Pure evaluation</text>
+  <text x="670" y="378" fill="#657268" font-family="Arial, sans-serif" font-size="13">SKU + quantity validation</text>
+  <text x="670" y="402" fill="#657268" font-family="Arial, sans-serif" font-size="13">Weight and budget metrics</text>
+  <text x="670" y="426" fill="#657268" font-family="Arial, sans-serif" font-size="13">Compatibility + limit alerts</text>
+  <text x="670" y="468" fill="#14532D" font-family="Arial, sans-serif" font-size="12" font-weight="700">trolleyEngine.js</text>
+  <text x="670" y="490" fill="#657268" font-family="Arial, sans-serif" font-size="12">No persistence layer</text>
+
+  <path d="M490 270V174H1006V246" fill="none" stroke="#6D7B70" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrowMuted)"/>
+  <rect x="642" y="158" width="205" height="26" rx="13" fill="#FFFFFF" stroke="#E0E6DE"/>
+  <text x="658" y="176" fill="#657268" font-family="Arial, sans-serif" font-size="11" font-weight="700">OPTIONAL ANALYSIS REQUEST</text>
+
+  <rect x="930" y="252" width="220" height="240" rx="18" fill="#FFFFFF" stroke="#E0E6DE" stroke-width="1.5"/>
+  <rect x="952" y="276" width="42" height="42" rx="12" fill="#F3EBDD"/>
+  <circle cx="973" cy="297" r="9" fill="none" stroke="#9A773B" stroke-width="2"/>
+  <path d="M973 282v4M973 308v4M958 297h4M984 297h4M962 286l3 3M981 305l3 3M984 286l-3 3M965 305l-3 3" stroke="#9A773B" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="952" y="354" fill="#9A773B" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">OPTIONAL PROVIDER</text>
+  <text x="952" y="384" fill="#202A23" font-family="Arial, sans-serif" font-size="19" font-weight="700">Gemini / OpenAI</text>
+  <text x="952" y="414" fill="#657268" font-family="Arial, sans-serif" font-size="13">Concise operations advice</text>
+  <text x="952" y="440" fill="#657268" font-family="Arial, sans-serif" font-size="13">Used only when a key is set</text>
+  <text x="952" y="468" fill="#14532D" font-family="Arial, sans-serif" font-size="12" font-weight="700">Deterministic fallback</text>
+
+  <rect x="84" y="634" width="1032" height="70" rx="16" fill="#14532D"/>
+  <circle cx="112" cy="669" r="8" fill="#A8D5A2"/>
+  <text x="136" y="663" fill="#FFFFFF" font-family="Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1">STATELESS BY REQUEST</text>
+  <text x="136" y="686" fill="#E6EFE4" font-family="Arial, sans-serif" font-size="13">Browser sends limits, context, and items. Express returns state, metrics, alerts, and an optional recommendation.</text>
+</svg>
