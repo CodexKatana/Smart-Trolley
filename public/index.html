@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F6F5F0">
   <title>Smart-Trolley · Industries</title>
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <script src="/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <script src="/app.js?v=8" defer></script>
 
 <!-- ST_BRIGHT_HEAD_START -->
 <link rel="stylesheet" href="bright-theme.css?v=6">
@@ -49,6 +49,27 @@
             <div class="optical-copy"><span class="optical-eyebrow">OPTICAL CAMERA BAR <i>·</i> DUAL LENS</span><b id="opticalLabel">READY / VERIFIED</b><small id="opticalDetail">Scan station clear · all picked items accounted for</small></div>
             <div class="optical-signal"><span id="opticalLed" class="optical-led"></span><b id="opticalSignal">LIVE</b></div>
           </section>
+          <section class="live-ops-toolbar" aria-label="Live operations toolbar">
+            <div class="latency-readout" role="status" aria-live="polite"><span class="latency-indicator"></span><span><small>API LATENCY</small><b id="apiLatency">-- ms</b></span><em id="apiLatencyState">Connecting…</em></div>
+            <div class="live-ops-actions">
+              <button id="runLiveShiftButton" class="ops-button cobalt" type="button" aria-pressed="false">Run Live Shift <span>▶</span></button>
+              <button id="liveCamButton" class="ops-button" type="button" aria-expanded="false">Live Cam <span>◉</span></button>
+              <button id="pickSlipButton" class="ops-button" type="button">Pick Slip <span>⇩</span></button>
+              <button id="beepToggleButton" class="ops-button beep-on" type="button" aria-pressed="true">Beep: ON <span>♫</span></button>
+            </div>
+          </section>
+          <div id="liveCamShade" class="live-cam-shade" hidden></div>
+          <aside id="liveCamDrawer" class="live-cam-drawer" role="dialog" aria-modal="true" aria-labelledby="liveCamTitle" hidden>
+            <div class="live-cam-heading"><div><span class="eyebrow"><i></i> OPTICAL SCAN / LIVE</span><h2 id="liveCamTitle">Part verification</h2></div><button id="closeLiveCamButton" class="icon-button" type="button" aria-label="Close live camera">×</button></div>
+            <div class="live-cam-viewer">
+              <video id="liveCamVideo" autoplay muted playsinline hidden></video>
+              <div id="liveCamSimulator" class="live-cam-simulator">
+                <svg viewBox="0 0 320 220" role="img" aria-label="Animated scanner reticle simulator"><rect x="1" y="1" width="318" height="218" rx="14" fill="none" stroke="currentColor" stroke-opacity=".25"/><path d="M70 55h45M70 55v38M250 55h-45M250 55v38M70 165h45M70 165v-38M250 165h-45M250 165v-38" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="160" cy="110" r="34" fill="none" stroke="currentColor" stroke-opacity=".65" stroke-width="1.5"/><circle cx="160" cy="110" r="4" fill="currentColor"/><path class="reticle-scanline" d="M78 110h164" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M137 110h46M160 87v46" stroke="currentColor" stroke-opacity=".45"/></svg>
+              </div>
+            </div>
+            <div class="live-cam-status"><span id="liveCamMode" class="simulator-label">Simulator mode</span><span id="liveCamStatus">Camera is ready for a scan.</span></div>
+            <button id="scanDetectedPartButton" class="button primary live-cam-scan mutation" data-busy-label="Scanning…" type="button">Scan Detected Part <span>↗</span></button>
+          </aside>
           <div id="refusalBanner" class="refusal-banner" role="alert" aria-live="assertive" hidden><span class="refusal-icon">!</span><div><b>Unscanned item refused</b><span>The trolley detected an item that was not verified by the camera bar. Resolve the refusal with a clean scan before dispatch.</span></div><button id="resolveScanButton" class="button resolve-button mutation" data-busy-label="Scanning…" type="button">Resolve / Scan Item <span>↗</span></button></div>
           <div id="dispatchBlock" class="dispatch-block" role="alert" aria-live="assertive" hidden><b>Dispatch blocked</b><span id="dispatchBlockReason"></span><button id="dismissDispatchBlock" type="button" aria-label="Dismiss dispatch message">×</button></div>
           <div class="metrics-grid" aria-label="Trolley metrics">
@@ -57,11 +78,16 @@
             <article class="metric-card"><div class="metric-top"><span class="metric-label">TOTAL COST</span><span class="metric-icon green-icon">$</span></div><div class="metric-value" id="costValue">—</div><div class="metric-limit"><span>BUDGET <b id="budgetMax">—</b></span><span id="budgetPct">—%</span></div><div class="progress"><i id="budgetProgress"></i></div><div class="metric-foot"><span>Budget remaining</span><b id="budgetRemaining">—</b></div></article>
             <article class="metric-card status-card"><div class="metric-top"><span class="metric-label">TROLLEY STATUS</span><span class="status-orbit"><i></i></span></div><div id="statusBadge" class="status-badge status-empty">WAITING</div><div id="statusCaption" class="status-caption">Add items to begin your pick.</div><div class="card-rule"></div><div class="metric-foot"><span>Rule checks</span><b class="healthy-label">● ACTIVE</b></div></article>
           </div>
+          <section class="panel rapid-shelf-panel" aria-label="Rapid shelf scanner">
+            <div class="panel-title"><span class="panel-icon shelf-icon">⌖</span><div><h2>Rapid shelf scanner</h2><p>Tap a shelf label to scan one unit into this trolley.</p></div><span class="micro-label">10 LIVE SKUs</span></div>
+            <div id="rapidShelfGrid" class="rapid-shelf-grid" aria-label="Shelf scan shortcuts"></div>
+          </section>
           <div class="command-grid">
             <div class="stack">
               <article class="panel scan-panel"><div class="panel-title"><span class="panel-icon">⌕</span><div><h2>Scan / add item</h2><p>Look up an industrial part or type a SKU.</p></div><span id="catalogCount" class="micro-label">SYNCING CATALOG</span></div>
                 <label class="field"><span>PRODUCT / SKU</span><select id="skuSelect"><option value="">Choose a product…</option></select></label><div id="selectedProduct" class="product-preview">Select a SKU to see its details.</div>
                 <div class="scan-row"><label class="field"><span>MANUAL SKU <small>OPTIONAL OVERRIDE</small></span><input id="manualSku" type="text" placeholder="Type a SKU, valid or invalid" autocomplete="off"></label><label class="field qty-field"><span>QUANTITY</span><input id="quantity" type="number" step="any" value="1"></label></div>
+                <div id="scanInlineMessage" class="scan-inline-message" role="status" aria-live="polite" hidden></div>
                 <div class="button-row"><button id="addButton" class="button primary mutation" data-busy-label="Adding…" type="button">＋ Scan / Add Item <span>↗</span></button><button id="quickScanButton" class="button soft mutation" data-busy-label="Scanning…" type="button">✳ Quick Scan</button><button id="unscannedButton" class="button refuse-demo mutation" data-busy-label="Waiting…" type="button">⚠ Simulate Unscanned Drop</button><button id="resetButton" class="button icon-button mutation" data-busy-label="…" type="button" aria-label="Reset trolley" title="Reset trolley">↻</button></div>
               </article>
               <article class="panel alerts-panel" id="activeAlerts"><div class="panel-title"><span class="panel-icon amber">!</span><div><h2>Alerts & checks</h2><p id="alertSummary">Rules are checked on every update.</p></div><span id="alertCount" class="count-pill">0</span></div><div id="alertsList" class="alerts-list"><div class="empty-alert">✓ &nbsp; No active alerts. The pick is clear.</div></div></article>
@@ -83,7 +109,7 @@
       <footer class="bottom-footer"><span><i></i> INDUSTRIAL PICK CONTROL</span><span>RULES RUN SERVER-SIDE <b>·</b> NO LOCAL TOTALS</span></footer>
     </div>
     <div class="quickbar" id="quickbar"><button id="quickbarScan" class="mutation" data-busy-label="Scanning…" type="button"><span>✳</span> Quick Scan</button><button id="quickbarAlerts" type="button">Alerts <b id="quickbarAlertCount">0</b></button></div>
-    <dialog id="manifestDialog" class="manifest-dialog" aria-labelledby="manifestTitle"><form method="dialog"><button class="modal-close" aria-label="Close manifest">×</button></form><div class="manifest-mark">✓</div><div class="modal-eyebrow">PICK COMPLETE · DISPATCH VERIFIED</div><h2 id="manifestTitle">Pick Dispatched</h2><p class="manifest-subtitle">Manifest Ready</p><div class="manifest-grid"><span>SHIFT LABEL</span><b id="manifestShift">—</b><span>TOTAL ITEMS</span><b id="manifestItems">—</b><span>TOTAL WEIGHT</span><b id="manifestWeight">—</b><span>TOTAL COST</span><b id="manifestCost">—</b><span>STATUS</span><b id="manifestStatus">—</b></div><button id="freshPickButton" class="button primary fresh-pick-button mutation" data-busy-label="Starting…" type="button">Start a fresh pick <span>↗</span></button></dialog>
+    <dialog id="manifestDialog" class="manifest-dialog" aria-labelledby="manifestTitle"><form method="dialog"><button class="modal-close" aria-label="Close manifest">×</button></form><div class="manifest-mark">✓</div><div id="manifestEyebrow" class="modal-eyebrow">DISPATCH CONTROL · VERIFY LIVE STATE</div><h2 id="manifestTitle">Confirm dispatch</h2><p id="manifestSubtitle" class="manifest-subtitle">Review this pick summary before dispatch.</p><div class="manifest-grid"><span>SHIFT LABEL</span><b id="manifestShift">—</b><span>TOTAL ITEMS</span><b id="manifestItems">—</b><span>TOTAL WEIGHT</span><b id="manifestWeight">—</b><span>TOTAL COST</span><b id="manifestCost">—</b><span>STATUS</span><b id="manifestStatus">—</b></div><div class="manifest-actions"><form method="dialog" class="manifest-cancel-form"><button id="cancelDispatchButton" class="button cancel-dispatch-button" type="submit">Cancel dispatch</button></form><button id="confirmDispatchButton" class="button primary confirm-dispatch-button" type="button">Confirm dispatch <span>↗</span></button><button id="freshPickButton" class="button primary fresh-pick-button mutation" data-busy-label="Starting…" type="button" hidden>Start a fresh pick <span>↗</span></button></div></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </div>
 
