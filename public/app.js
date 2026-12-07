@@ -59,6 +59,9 @@ async function evaluate(action, extra = {}, journalMessage = '') {
     renderAll();
     if (journalMessage) addJournal(journalMessage);
     return result;
+  } catch (error) {
+    if (journalMessage) addJournal(`${journalMessage} · failed`);
+    throw error;
   } finally { setMutationPending(false); }
 }
 function syncSettings() {
@@ -208,7 +211,15 @@ async function generateAdvice() {
   if (summaryPending || mutationPending || !metrics) return;
   summaryPending = true;
   const buttons = [$('advisorGenerate'), $('advisorRefresh')];
-  buttons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+  const guidanceButtons = [...document.querySelectorAll('[data-guidance]')];
+  buttons.forEach(button => {
+    button.dataset.idleHtml = button.innerHTML;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+  });
+  buttons[0].textContent = 'Generating…';
+  buttons[1].textContent = 'Refreshing…';
+  guidanceButtons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
   $('advisorText').textContent = 'Reviewing limits, active alerts and the current pick…';
   $('advisorSource').textContent = 'ANALYZING TROLLEY';
   clearError();
@@ -218,7 +229,11 @@ async function generateAdvice() {
     $('advisorSource').textContent = response.source === 'fallback' ? 'RULE-BASED RECOMMENDATION' : 'AI OPERATIONAL RECOMMENDATION';
     addJournal('Generated an operational recommendation');
   } catch (error) { showError(error.message); $('advisorSource').textContent = 'SUMMARY UNAVAILABLE'; $('advisorText').textContent = 'The recommendation could not be loaded. Check the alert banner and try again.'; }
-  finally { summaryPending = false; buttons.forEach(button => { button.disabled = false; button.removeAttribute('aria-busy'); }); }
+  finally {
+    summaryPending = false;
+    buttons.forEach(button => { button.innerHTML = button.dataset.idleHtml; button.disabled = false; button.removeAttribute('aria-busy'); });
+    guidanceButtons.forEach(button => { button.disabled = false; button.removeAttribute('aria-busy'); });
+  }
 }
 function updateClock() { $('clockText').textContent = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); $('sessionDate').textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: '2-digit' }).format(new Date()).toUpperCase(); }
 
@@ -261,7 +276,7 @@ $('addButton').addEventListener('click', async () => {
 $('quickScanButton').addEventListener('click', runQuickScan);
 $('quickbarScan').addEventListener('click', runQuickScan);
 $('unscannedButton').addEventListener('click', () => {
-  if (unscannedDrop) return;
+  if (unscannedDrop || mutationPending) return;
   unscannedDrop = true;
   $('refusalBanner').hidden = false;
   $('dispatchBlock').hidden = true;
@@ -291,6 +306,7 @@ $('resolveScanButton').addEventListener('click', async () => {
 });
 $('dispatchButton').addEventListener('click', async () => {
   if (mutationPending) return;
+  addJournal('Dispatch check requested');
   try {
     const live = await evaluate('updateConfig', { config: { maxWeightKg: state.maxWeightKg, maxBudget: state.maxBudget, contextNote: state.contextNote } });
     if (!live) return;
@@ -337,8 +353,9 @@ $('settingsForm').addEventListener('submit', async event => {
   if (mutationPending) return;
   const config = { maxWeightKg: Number($('settingsWeight').value), maxBudget: Number($('settingsBudget').value), contextNote: $('settingsContext').value };
   try {
-    const result = await evaluate('updateConfig', { config }, 'Updated trolley limits and shift context');
-    if (result) { $('shiftLabel').value = $('settingsShift').value; $('advisorContext').value = state.contextNote; showToast('Limits and context applied.'); }
+    const shiftLabel = $('settingsShift').value.trim();
+    const result = await evaluate('updateConfig', { config, shiftLabel }, 'Updated trolley limits and shift context');
+    if (result) { $('shiftLabel').value = shiftLabel; $('advisorContext').value = state.contextNote; renderItems(); renderJournal(); showToast('Limits and context applied.'); }
   } catch (error) { showError(error.message); }
 });
 $('shiftLabel').addEventListener('input', () => { $('settingsShift').value = $('shiftLabel').value; renderItems(); renderJournal(); });
@@ -347,22 +364,29 @@ $('settingsContext').addEventListener('input', () => { state.contextNote = $('se
 $('advisorContext').addEventListener('input', () => { state.contextNote = $('advisorContext').value; $('settingsContext').value = state.contextNote; });
 $('advisorGenerate').addEventListener('click', generateAdvice);
 $('advisorRefresh').addEventListener('click', generateAdvice);
-document.querySelectorAll('[data-guidance]').forEach(button => button.addEventListener('click', () => {
+document.querySelectorAll('[data-guidance]').forEach(button => button.addEventListener('click', async () => {
+  if (summaryPending || mutationPending) return;
   selectedGuidance = button.dataset.guidance;
   document.querySelectorAll('[data-guidance]').forEach(candidate => candidate.classList.toggle('selected', candidate === button));
   const prefix = `${selectedGuidance}. `;
   state.contextNote = `${prefix}${state.contextNote.replace(/^(Check hazmat & safety compliance|Optimize remaining weight capacity|Budget & cost review|Generate shift handover brief)\.\s*/i, '')}`.trim();
   $('advisorContext').value = state.contextNote;
   $('settingsContext').value = state.contextNote;
-  showToast('Guidance focus added to context. Generate to refresh the recommendation.');
+  showToast('Guidance focus added. Generating recommendation…');
+  await generateAdvice();
 }));
 $('quickbarAlerts').addEventListener('click', () => {
-  if (alerts.length || unscannedDrop) { showView('command'); requestAnimationFrame(() => { const target = unscannedDrop ? $('refusalBanner') : $('activeAlerts'); target.scrollIntoView({ behavior: document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth', block: 'center' }); }); }
-  else showView('command');
+  showView('command');
+  requestAnimationFrame(() => $('activeAlerts').scrollIntoView({ behavior: document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth', block: 'center' }));
 });
 $('catalogSearch').addEventListener('input', renderCatalog);
 $('dismissError').addEventListener('click', clearError);
 $('reducedMotion').addEventListener('change', event => document.body.classList.toggle('reduced-motion', event.target.checked));
+document.querySelectorAll('.sop-item').forEach(details => details.addEventListener('toggle', () => {
+  const indicator = details.querySelector('summary>i');
+  indicator.textContent = details.open ? '−' : '＋';
+  details.querySelector('summary').setAttribute('aria-expanded', String(details.open));
+}));
 
 async function start() {
   updateClock(); setInterval(updateClock, 30000);

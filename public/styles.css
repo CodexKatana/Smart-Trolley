@@ -61,3 +61,9 @@ body.sidebar-collapsed .workspace{margin-left:68px}.sidebar.collapsed{width:68px
 .no-results{grid-column:1/-1;padding:28px;text-align:center;color:#89938a;font-size:10px}
 @media(max-width:1080px){.catalog-toolbar{align-items:stretch;flex-direction:column;gap:10px}.search-box{width:100%;max-width:360px}.filter-pills{justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;max-width:100%;padding:2px 1px 5px}.catalog-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}}
 @media(max-width:450px){.catalog-grid{grid-template-columns:minmax(0,1fr);gap:9px}.catalog-card{min-height:190px;padding:14px}.catalog-specs{gap:5px}.catalog-specs small{font-size:6px}.catalog-specs b{font-size:8px}}
+
+/* Control feedback and SOP state */
+button:disabled{opacity:.6;cursor:wait}
+.guidance-list button:disabled{transform:none}
+.sop-item summary>i{font-size:16px;line-height:1;transition:color .15s,transform .15s}
+.sop-item[open] summary>i{transform:none;color:var(--green)}
