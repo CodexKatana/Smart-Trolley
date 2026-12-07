@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F6F5F0">
   <title>Smart-Trolley · Industries</title>
-  <link rel="stylesheet" href="/styles.css?v=3">
-  <script src="/app.js?v=3" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=4">
+  <script src="/app.js?v=4" defer></script>
 </head>
 <body>
   <div class="app-frame">
@@ -57,7 +57,7 @@
               <article class="panel scan-panel"><div class="panel-title"><span class="panel-icon">⌕</span><div><h2>Scan / add item</h2><p>Look up an industrial part or type a SKU.</p></div><span id="catalogCount" class="micro-label">SYNCING CATALOG</span></div>
                 <label class="field"><span>PRODUCT / SKU</span><select id="skuSelect"><option value="">Choose a product…</option></select></label><div id="selectedProduct" class="product-preview">Select a SKU to see its details.</div>
                 <div class="scan-row"><label class="field"><span>MANUAL SKU <small>OPTIONAL OVERRIDE</small></span><input id="manualSku" type="text" placeholder="Type a SKU, valid or invalid" autocomplete="off"></label><label class="field qty-field"><span>QUANTITY</span><input id="quantity" type="number" step="any" value="1"></label></div>
-                <div class="button-row"><button id="addButton" class="button primary mutation" data-busy-label="Adding…" type="button">＋ Scan / Add Item <span>↗</span></button><button id="quickScanButton" class="button soft mutation" data-busy-label="Scanning…" type="button">✳ Quick Scan</button><button id="unscannedButton" class="button refuse-demo" type="button">⚠ Simulate Unscanned Drop</button><button id="resetButton" class="button icon-button mutation" data-busy-label="…" type="button" aria-label="Reset trolley" title="Reset trolley">↻</button></div>
+                <div class="button-row"><button id="addButton" class="button primary mutation" data-busy-label="Adding…" type="button">＋ Scan / Add Item <span>↗</span></button><button id="quickScanButton" class="button soft mutation" data-busy-label="Scanning…" type="button">✳ Quick Scan</button><button id="unscannedButton" class="button refuse-demo mutation" data-busy-label="Waiting…" type="button">⚠ Simulate Unscanned Drop</button><button id="resetButton" class="button icon-button mutation" data-busy-label="…" type="button" aria-label="Reset trolley" title="Reset trolley">↻</button></div>
               </article>
               <article class="panel alerts-panel" id="activeAlerts"><div class="panel-title"><span class="panel-icon amber">!</span><div><h2>Alerts & checks</h2><p id="alertSummary">Rules are checked on every update.</p></div><span id="alertCount" class="count-pill">0</span></div><div id="alertsList" class="alerts-list"><div class="empty-alert">✓ &nbsp; No active alerts. The pick is clear.</div></div></article>
             </div>
