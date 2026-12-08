@@ -155,6 +155,8 @@ async function evaluate(action, extra = {}, journalMessage = '') {
     Object.assign(state, result.state);
     metrics = result.metrics;
     alerts = result.alerts;
+    x10NextAction = action;
+    x10EvaluationSequence += 1;
     setHidden('dispatchBlock', true);
     if (action === 'reset') {
       unscannedDrop = false;
@@ -282,6 +284,7 @@ function renderAll() {
   renderShelf();
   renderJournal();
   if (mutationPending) setMutationPending(true);
+  x10Refresh({ state: currentState(), metrics: metrics, alerts: alerts, action: x10NextAction, sequence: x10EvaluationSequence });
 }
 function addJournal(message) {
   journal.push({ message, time: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date()) });
@@ -730,6 +733,8 @@ on('dispatchButton', 'click', async () => {
       return;
     }
     fillManifest();
+    const x10Record = x10RecordDispatch();
+    x10RenderDispatchExtras(x10Record);
     dispatchModalState = 'dispatched';
     setText('manifestEyebrow', 'DISPATCH CONTROL · MANIFEST READY');
     setText('manifestTitle', 'Pick Dispatched — Manifest Ready');
@@ -755,6 +760,8 @@ on('confirmDispatchButton', 'click', async () => {
       return;
     }
     fillManifest();
+    const x10Record = x10RecordDispatch();
+    x10RenderDispatchExtras(x10Record);
     dispatchModalState = 'dispatched';
     setText('manifestEyebrow', 'DISPATCH CONTROL · MANIFEST READY');
     setText('manifestTitle', 'Pick Dispatched — Manifest Ready');
@@ -777,6 +784,7 @@ on('freshPickButton', 'click', async () => {
     if (result) {
       $('manifestDialog')?.close();
       setText('advisorText', 'Fresh pick started. Add items to generate a new operational recommendation.');
+      setHidden('x10-dispatch-extras', true);
       setText('advisorSource', 'READY WHEN YOU ARE');
       showToast('Fresh pick started.');
     }
@@ -865,6 +873,7 @@ async function start() {
     await loadCatalog();
     // Startup uses a no-item reset request, never an empty add request.
     await evaluate('reset', {}, 'Session ready');
+    x10Refresh({ state: currentState(), metrics: metrics, alerts: alerts, action: 'initial', sequence: x10EvaluationSequence });
     setConnection(true);
   } catch (error) {
     setConnection(false);
@@ -883,3 +892,557 @@ window.addEventListener('beforeunload', () => {
   cameraStream = null;
 });
 start();
+// X10_CODE39_START
+function x10Code39Svg(input) {
+  const patterns = {
+    '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw',
+    '5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
+    'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn',
+    'F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnn',
+    'K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn',
+    'P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn',
+    'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnwnnnnn',
+    'Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnwnnn',' ':'nwwnnnwnn','*':'nwnnwnwnn',
+    '$':'nwnwnwnnn','/':'nwnwnnnwn','+':'nwnnnwnwn','%':'nnnwnwnwn'
+  };
+  const raw = String(input == null ? '' : input).toUpperCase();
+  let normalized = '';
+  for (const character of raw) {
+    if (Object.prototype.hasOwnProperty.call(patterns, character) && character !== '*') normalized += character;
+  }
+  if (!normalized) normalized = 'EMPTY';
+  const encoded = '*' + normalized + '*';
+  const narrow = 2, wide = 6, barHeight = 64, quiet = 20, gap = 2;
+  const viewWidth = quiet * 2 + encoded.length * 30 + Math.max(0, encoded.length - 1) * gap;
+  let x = quiet, bars = '';
+  for (let c = 0; c < encoded.length; c += 1) {
+    const pattern = patterns[encoded[c]];
+    for (let i = 0; i < pattern.length; i += 1) {
+      const width = pattern[i] === 'w' ? wide : narrow;
+      if (i % 2 === 0) bars += '<rect x="' + x + '" y="0" width="' + width + '" height="' + barHeight + '"></rect>';
+      x += width;
+    }
+    if (c < encoded.length - 1) x += gap;
+  }
+  const label = escapeHtml(normalized);
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + viewWidth + '" height="88" viewBox="0 0 ' + viewWidth + ' 88" role="img" aria-label="Code 39 barcode ' + label + '" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">' + bars + '</g><text x="' + (viewWidth / 2) + '" y="81" fill="currentColor" text-anchor="middle" font-family="monospace" font-size="11" letter-spacing="1">' + label + '</text></svg>';
+}
+// X10_CODE39_END
+const X10_HISTORY_KEY = 'smartTrolley.dispatchHistory.v1';
+const X10_HISTORY_MAX = 50;
+const X10_CATEGORIES = ['Mechanical','Electrical','Chemical/Hazmat','Packaging','Safety'];
+const X10_COLORS = {'Mechanical':'#38BDF8','Electrical':'#F59E0B','Chemical/Hazmat':'#EF4444','Packaging':'#A78BFA','Safety':'#10B981'};
+let x10History = [];
+let x10StorageUnavailable = false;
+let x10ClearTimer = null;
+let x10ViewerRecord = null;
+let x10ViewerReturnFocus = null;
+let x10Metric = 'weight';
+let x10HighlightedCategory = '';
+let x10SparkPoints = [];
+let x10NextAction = 'initial';
+let x10EvaluationSequence = 0;
+let x10LastSparkSequence = -1;
+let x10TourIndex = 0;
+let x10TourScrollHandler = null;
+let x10TourResizeHandler = null;
+let x10TourRaf = 0;
+const x10TourSteps = [
+  {view:'command',selector:'#opticalBar',title:'Optical Camera Bar & Live Ops',copy:'The scan bar summarizes the current API-backed trolley status. Actions are evaluated by the operations service, and the live indicator reports the connection.'},
+  {view:'command',selector:'#rapidShelfGrid',title:'Fast scans & load model',copy:'Choose a shelf shortcut to add one catalog item. The deck groups catalog weights by handling bay and estimates left-to-right load balance.'},
+  {view:'command',selector:'#activeAlerts, #unscannedButton',title:'Alerts & scan refusal',copy:'Review active rule alerts before moving the pick. A simulated unscanned drop places the trolley on hold until a clean scan resolves it.'},
+  {view:'advisor',selector:'.advisor-grid',title:'Shift guidance',copy:'Choose an operational focus to add context, then review the API recommendation beside the live trolley state.'}
+];
+function x10SafeNumber(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+function x10Escape(value) { return escapeHtml(String(value == null ? '' : value)); }
+function x10Percent(value) { return number(Math.round(x10SafeNumber(value) * 10) / 10, 1) + '%'; }
+function x10NormalizeRecord(record) {
+  if (!record || typeof record !== 'object' || typeof record.manifestId !== 'string') return null;
+  const items = Array.isArray(record.items) ? record.items.map(item => {
+    const quantity = x10SafeNumber(item.quantity, 0);
+    const unitWeightKg = x10SafeNumber(item.unitWeightKg, 0), unitCost = x10SafeNumber(item.unitCost, 0);
+    return {sku:String(item.sku || ''),name:String(item.name || item.sku || 'Unknown item'),category:String(item.category || 'Uncategorized'),
+      hazardClass:String(item.hazardClass || 'Not specified'),quantity:quantity,unitWeightKg:unitWeightKg,unitCost:unitCost,
+      lineWeightKg:x10SafeNumber(item.lineWeightKg, unitWeightKg * quantity),lineCost:x10SafeNumber(item.lineCost, unitCost * quantity)};
+  }).filter(item => item.sku && item.quantity > 0) : [];
+  return {manifestId:record.manifestId,shiftLabel:String(record.shiftLabel || 'Active pick'),createdAt:String(record.createdAt || new Date(0).toISOString()),
+    totalItems:x10SafeNumber(record.totalItems, items.reduce((sum,item) => sum + item.quantity,0)),
+    totalWeightKg:x10SafeNumber(record.totalWeightKg, items.reduce((sum,item) => sum + item.lineWeightKg,0)),
+    totalCost:x10SafeNumber(record.totalCost, items.reduce((sum,item) => sum + item.lineCost,0)),
+    status:String(record.status || 'DISPATCHED'),items:items};
+}
+function x10StorageRead() {
+  try {
+    const raw = window.localStorage.getItem(X10_HISTORY_KEY), parsed = raw ? JSON.parse(raw) : [];
+    x10StorageUnavailable = false;
+    return Array.isArray(parsed) ? parsed.map(x10NormalizeRecord).filter(Boolean).slice(0,X10_HISTORY_MAX) : [];
+  } catch (_) { x10StorageUnavailable = true; return []; }
+}
+function x10StorageWrite() {
+  try {
+    window.localStorage.setItem(X10_HISTORY_KEY,JSON.stringify(x10History.slice(0,X10_HISTORY_MAX)));
+    x10StorageUnavailable = false;
+  } catch (_) { x10StorageUnavailable = true; }
+  setHidden('x10-history-storage',!x10StorageUnavailable);
+}
+function x10LoadHistory() {
+  x10History = x10StorageRead();
+  setHidden('x10-history-storage',!x10StorageUnavailable);
+  x10RenderHistory();
+}
+function x10RenderHistory() {
+  const list = $('x10-history-list');
+  setText('x10-history-count',x10History.length);
+  setHidden('x10-history-storage',!x10StorageUnavailable);
+  if (!list) return;
+  if (!x10History.length) { list.innerHTML = '<p class="x10-empty">No dispatches recorded yet.</p>'; return; }
+  list.innerHTML = x10History.map(record => {
+    const date = new Date(record.createdAt), time = Number.isNaN(date.getTime()) ? 'Unknown time' : date.toLocaleString();
+    return '<button class="x10-history-row" type="button" data-x10-manifest-id="' + x10Escape(record.manifestId) + '" aria-label="Open manifest ' + x10Escape(record.manifestId) + '">' +
+      '<span class="x10-history-id">' + x10Escape(record.manifestId) + '</span><span class="x10-history-shift">' + x10Escape(record.shiftLabel) + '</span>' +
+      '<span class="x10-history-time">' + x10Escape(time) + '</span><span class="x10-history-numeric">' + number(record.totalItems,2) + ' units</span>' +
+      '<span class="x10-history-numeric">' + number(record.totalWeightKg,3) + ' kg</span><span class="x10-history-numeric">' + money(record.totalCost) + '</span></button>';
+  }).join('');
+}
+function x10ManifestId() {
+  const year = new Date().getFullYear();
+  let highest = 0;
+  for (const record of x10History) {
+    const match = record.manifestId.match(/^ST-(\d{4})-(\d+)$/);
+    if (match && Number(match[1]) === year) highest = Math.max(highest,Number(match[2]));
+  }
+  return 'ST-' + year + '-' + String(highest + 1).padStart(3,'0');
+}
+function x10Snapshot() {
+  const label = ($('shiftLabel') && $('shiftLabel').value.trim()) || 'Active pick';
+  const items = state.items.map(line => {
+    const product = catalog.find(entry => entry.sku === line.sku);
+    if (!product) return null;
+    const quantity = x10SafeNumber(line.quantity,0);
+    const unitWeightKg = x10SafeNumber(product.unitWeightKg,0), unitCost = x10SafeNumber(product.unitCost,0);
+    return {sku:product.sku,name:product.name,category:product.category,hazardClass:product.hazardClass,quantity:quantity,
+      unitWeightKg:unitWeightKg,unitCost:unitCost,lineWeightKg:unitWeightKg*quantity,lineCost:unitCost*quantity};
+  }).filter(Boolean);
+  return {manifestId:x10ManifestId(),shiftLabel:label,createdAt:new Date().toISOString(),
+    totalItems:x10SafeNumber(metrics && metrics.totalItems,0),totalWeightKg:x10SafeNumber(metrics && metrics.totalWeightKg,0),
+    totalCost:x10SafeNumber(metrics && metrics.totalCost,0),status:String(metrics && metrics.status || 'WITHIN_LIMIT'),items:items};
+}
+function x10RecordDispatch() {
+  const latest = x10StorageRead();
+  if (latest.length) x10History = latest;
+  const snapshot = x10Snapshot();
+  snapshot.manifestId = x10ManifestId();
+  x10History = [snapshot].concat(x10History.filter(item => item.manifestId !== snapshot.manifestId)).slice(0,X10_HISTORY_MAX);
+  x10StorageWrite();
+  x10RenderHistory();
+  addJournal('Dispatch recorded · ' + snapshot.manifestId);
+  return snapshot;
+}
+function x10TableRows(record) {
+  if (!record.items.length) return '<tr><td colspan="9">No item lines were recorded.</td></tr>';
+  return record.items.map(item => '<tr><td>' + x10Escape(item.sku) + '</td><td>' + x10Escape(item.name) + '</td><td>' +
+    x10Escape(item.category) + '</td><td>' + x10Escape(item.hazardClass) + '</td><td>' + number(item.quantity,3) + '</td><td>' +
+    number(item.unitWeightKg,3) + ' kg</td><td>' + number(item.lineWeightKg,3) + ' kg</td><td>' + money(item.unitCost) +
+    '</td><td>' + money(item.lineCost) + '</td></tr>').join('');
+}
+function x10Barcode(id,hostId) { setHtml(hostId,x10Code39Svg(id)); }
+function x10RenderDispatchExtras(record) {
+  if (!record) return;
+  setText('x10-dispatch-id',record.manifestId);
+  x10Barcode(record.manifestId,'x10-dispatch-barcode');
+  setText('x10-dispatch-print-note','DISPATCHED · ' + record.createdAt.replace('T',' ').replace(/\.\d{3}Z$/,' UTC'));
+  setHidden('x10-dispatch-extras',false);
+}
+function x10RenderManifest(record) {
+  if (!record) return;
+  setText('x10-view-id',record.manifestId);
+  setText('x10-view-title','Manifest ' + record.manifestId);
+  setText('x10-view-shift',record.shiftLabel);
+  const date = new Date(record.createdAt);
+  setText('x10-view-time',Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString());
+  x10Barcode(record.manifestId,'x10-view-barcode');
+  setHtml('x10-view-items',x10TableRows(record));
+  setText('x10-view-total-items',number(record.totalItems,2) + ' units');
+  setText('x10-view-total-weight',number(record.totalWeightKg,3) + ' kg');
+  setText('x10-view-total-cost',money(record.totalCost));
+}
+function x10OpenManifest(record) {
+  x10ViewerReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  x10ViewerRecord = record;
+  x10RenderManifest(record);
+  setHidden('x10-manifest-view',false);
+  $('x10-manifest-view')?.focus();
+}
+function x10CloseManifest() {
+  const viewer = $('x10-manifest-view');
+  if (!viewer || viewer.hidden) return;
+  setHidden('x10-manifest-view',true);
+  x10ViewerRecord = null;
+  if (x10ViewerReturnFocus && x10ViewerReturnFocus.isConnected) x10ViewerReturnFocus.focus();
+  x10ViewerReturnFocus = null;
+}
+function x10PrintManifest(record,statusLabel) {
+  if (!record) return;
+  const date = new Date(record.createdAt), time = Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+  const html = '<article class="x10-print-sheet"><h1>Smart-Trolley · Industries Dispatch Manifest</h1>' +
+    '<div class="x10-print-meta"><div>MANIFEST ID<b>' + x10Escape(record.manifestId) + '</b></div><div>STATUS<b>' + x10Escape(statusLabel || record.status) + '</b></div>' +
+    '<div>SHIFT / TROLLEY LABEL<b>' + x10Escape(record.shiftLabel) + '</b></div><div>DISPATCH TIME<b>' + x10Escape(time) + '</b></div></div>' +
+    '<div class="x10-print-compliance">Live evaluation status: ' + x10Escape(record.status) + ' · Manifest details are from the verified trolley state.</div>' +
+    '<div class="x10-print-manifest-id">' + x10Escape(record.manifestId) + '</div><div class="x10-print-barcode">' + x10Code39Svg(record.manifestId) + '</div>' +
+    '<table><thead><tr><th>SKU</th><th>ITEM</th><th>CATEGORY</th><th>HAZARD</th><th>QTY</th><th>UNIT WT</th><th>LINE WT</th><th>UNIT COST</th><th>LINE COST</th></tr></thead><tbody>' +
+    x10TableRows(record) + '</tbody></table><div class="x10-print-totals"><span>ITEMS ' + number(record.totalItems,2) +
+    ' units</span><span>WEIGHT ' + number(record.totalWeightKg,3) + ' kg</span><span>COST ' + money(record.totalCost) + '</span></div>' +
+    '<div class="x10-print-signoff"><b>COMPLIANCE & HANDOVER</b><p>Confirm load security, approved segregation, route and receiving location before movement.</p>' +
+    '<div class="x10-signature-row"><div class="x10-signature-cell"><span>OPERATOR</span></div><div class="x10-signature-cell"><span>SHIFT LEAD / RECEIVER</span></div><div class="x10-signature-cell"><span>TIME</span></div></div></div></article>';
+  setHtml('x10-print-root',html);
+  setHidden('x10-print-root',false);
+  requestAnimationFrame(() => window.print());
+}
+function x10BayCategory(category) {
+  if (category === 'Mechanical' || category === 'Packaging') return 'a';
+  if (category === 'Electrical' || category === 'Safety') return 'b';
+  if (category === 'Chemical/Hazmat') return 'c';
+  return '';
+}
+function x10RenderBay(code,data,capacity) {
+  setText('x10-bay-' + code + '-units',number(data.units,2) + ' units');
+  setText('x10-bay-' + code + '-kg',number(data.kg,3) + ' kg');
+  setText('x10-bay-' + code + '-pct',x10Percent(capacity > 0 ? data.kg / capacity * 100 : (data.kg > 0 ? 100 : 0)));
+  setText('x10-bay-' + code + '-svg-units',number(data.units,2));
+  setText('x10-bay-' + code + '-svg-kg',number(data.kg,3) + ' kg');
+  const fill = $('x10-bay-' + code + '-fill');
+  if (fill) {
+    const pct = capacity > 0 ? Math.min(100,Math.max(0,data.kg / capacity * 100)) : (data.kg > 0 ? 100 : 0);
+    fill.setAttribute('width',String(Math.round(pct * 1.05 * 10) / 10));
+    fill.classList.toggle('x10-fill-amber',pct >= 85 && pct < 100);
+    fill.classList.toggle('x10-fill-danger',pct >= 100);
+  }
+}
+function x10RenderDeck() {
+  const bays = {a:{units:0,kg:0},b:{units:0,kg:0},c:{units:0,kg:0}};
+  for (const line of state.items) {
+    const product = catalog.find(entry => entry.sku === line.sku);
+    const bay = product ? x10BayCategory(product.category) : '';
+    if (!bay) continue;
+    bays[bay].units += x10SafeNumber(line.quantity,0);
+    bays[bay].kg += x10SafeNumber(product.unitWeightKg,0) * x10SafeNumber(line.quantity,0);
+  }
+  const capacity = x10SafeNumber(state.maxWeightKg,0) / 3;
+  for (const code of ['a','b','c']) x10RenderBay(code,bays[code],capacity);
+  const total = bays.a.kg + bays.b.kg + bays.c.kg;
+  const left = bays.a.kg + bays.c.kg / 2, right = bays.b.kg + bays.c.kg / 2;
+  const leftPct = total > 0 ? left / total * 100 : 50, rightPct = total > 0 ? right / total * 100 : 50;
+  setText('x10-balance-values',total > 0 ? 'L ' + x10Percent(leftPct) + ' · R ' + x10Percent(rightPct) : 'L —% · R —%');
+  const balance = $('x10-balance-status'), marker = $('x10-balance-marker');
+  const imbalance = total > 0 && Math.abs(leftPct - rightPct) >= 25;
+  if (balance) {
+    balance.classList.toggle('x10-no-load',total <= 0);
+    balance.classList.toggle('x10-heavy',imbalance);
+    balance.textContent = total <= 0 ? 'NO LOAD' : imbalance ? (leftPct > rightPct ? 'LEFT HEAVY' : 'RIGHT HEAVY') : 'BALANCED';
+  }
+  if (marker) {
+    marker.style.left = total > 0 ? Math.max(8,Math.min(92,rightPct)) + '%' : '50%';
+    marker.classList.toggle('x10-marker-amber',imbalance);
+  }
+  setHidden('x10-balance-badge',!imbalance);
+  const hasHazmat = state.items.some(line => catalog.find(entry => entry.sku === line.sku)?.category === 'Chemical/Hazmat');
+  const hasElectrical = state.items.some(line => catalog.find(entry => entry.sku === line.sku)?.category === 'Electrical');
+  const hasPackaging = state.items.some(line => catalog.find(entry => entry.sku === line.sku)?.category === 'Packaging');
+  const compatibility = alerts.some(alert => {
+    const message = String(alert.message || '');
+    return alert.code === 'INCOMPATIBLE_ITEMS' || (/chemical[\/\s-]*hazmat/i.test(message) && /electrical|packaging/i.test(message));
+  });
+  const breach = compatibility && hasHazmat && (hasElectrical || hasPackaging);
+  $('x10-divider-ac')?.classList.toggle('x10-breach',breach && hasPackaging);
+  $('x10-divider-cb')?.classList.toggle('x10-breach',breach && hasElectrical);
+  const badge = $('x10-seg-badge');
+  if (badge) {
+    badge.classList.toggle('x10-status-danger',breach);
+    badge.classList.toggle('x10-status-ok',!breach);
+    badge.textContent = breach ? 'SEGREGATION BREACH' : 'SEGREGATION OK';
+  }
+  setHidden('x10-seg-badge',state.items.length === 0);
+  setHidden('x10-deck',false);
+}
+function x10CategoryTotals() {
+  const totals = {};
+  for (const category of X10_CATEGORIES) totals[category] = {weight:0,cost:0};
+  for (const line of state.items) {
+    const product = catalog.find(entry => entry.sku === line.sku);
+    if (!product || !totals[product.category]) continue;
+    const qty = x10SafeNumber(line.quantity,0);
+    totals[product.category].weight += x10SafeNumber(product.unitWeightKg,0) * qty;
+    totals[product.category].cost += x10SafeNumber(product.unitCost,0) * qty;
+  }
+  return totals;
+}
+function x10SetHighlight(category) {
+  document.querySelectorAll('#x10-donut-segments circle, #x10-donut-legend .x10-legend-row').forEach(element => {
+    element.classList.toggle('x10-highlight',!!category && element.dataset.x10Category === category);
+  });
+}
+function x10RenderDonut() {
+  const totals = x10CategoryTotals(), field = x10Metric === 'weight' ? 'weight' : 'cost';
+  const overall = x10SafeNumber(field === 'weight' ? metrics.totalWeightKg : metrics.totalCost,0);
+  setText('x10-donut-title',field === 'weight' ? 'Category Weight & Spend' : 'Category Spend & Weight');
+  setText('x10-donut-total',field === 'weight' ? number(overall,3) : money(overall));
+  setText('x10-donut-unit',field === 'weight' ? 'kg' : 'USD');
+  setHidden('x10-donut-total',overall <= 0);
+  setHidden('x10-donut-unit',overall <= 0);
+  setHidden('x10-donut-empty',overall > 0);
+  const segmentHost = $('x10-donut-segments'), legend = $('x10-donut-legend');
+  if (!segmentHost || !legend) return;
+  let consumed = 0, svg = '';
+  for (const category of X10_CATEGORIES) {
+    const share = overall > 0 ? totals[category][field] / overall * 100 : 0;
+    if (share > 0) {
+      const segment = Math.max(0,Math.min(100 - consumed,share));
+      svg += '<circle cx="21" cy="21" r="15.9155" pathLength="100" stroke="' + X10_COLORS[category] +
+        '" stroke-dasharray="' + segment + ' ' + (100 - segment) + '" stroke-dashoffset="' + (-consumed) +
+        '" data-x10-category="' + x10Escape(category) + '" class="' + (x10HighlightedCategory === category ? 'x10-highlight' : '') + '"></circle>';
+      consumed += segment;
+    }
+  }
+  segmentHost.innerHTML = svg;
+  legend.innerHTML = X10_CATEGORIES.map(category => {
+    const value = totals[category][field], share = overall > 0 ? value / overall * 100 : 0;
+    const formatted = field === 'weight' ? number(value,3) + ' kg' : money(value);
+    return '<button type="button" class="x10-legend-row ' + (x10HighlightedCategory === category ? 'x10-highlight' : '') +
+      '" data-x10-category="' + x10Escape(category) + '" aria-label="' + x10Escape(category + ', ' + formatted + ', ' + x10Percent(share)) +
+      '"><i class="x10-legend-swatch"></i><span class="x10-legend-name">' + x10Escape(category) +
+      '</span><span class="x10-legend-value">' + formatted + '</span><span class="x10-legend-share">' + x10Percent(share) + '</span></button>';
+  }).join('');
+  document.querySelectorAll('[data-x10-metric]').forEach(button => {
+    const active = button.dataset.x10Metric === x10Metric;
+    button.classList.toggle('x10-active',active);
+    button.setAttribute('aria-pressed',String(active));
+  });
+}
+function x10AddSparkPoint(action,sequence) {
+  if (sequence === x10LastSparkSequence) return;
+  x10LastSparkSequence = sequence;
+  if (action === 'reset') {
+    x10SparkPoints = [{weight:0,budget:0,action:'Pick reset',event:false,sequence:sequence}];
+    return;
+  }
+  if (!['add','remove','quickScan','updateConfig'].includes(action)) return;
+  x10SparkPoints.push({weight:x10SafeNumber(metrics.weightUtilizationPct,0),budget:x10SafeNumber(metrics.budgetUtilizationPct,0),
+    action:action,event:true,sequence:sequence});
+  if (x10SparkPoints.length > 61) x10SparkPoints = x10SparkPoints.slice(-61);
+}
+function x10RenderSpark() {
+  const points = x10SparkPoints, width = 282, left = 28, top = 28, bottom = 112, maxValue = 110;
+  const pathFor = key => points.map((point,index) => {
+    const x = points.length < 2 ? left + width / 2 : left + index / (points.length - 1) * width;
+    const y = bottom - Math.max(0,Math.min(maxValue,point[key])) / maxValue * (bottom - top);
+    return (index === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }).join(' ');
+  setText('x10-spark-count',points.filter(point => point.event).length);
+  setText('x10-spark-weight-current',x10Percent(metrics.weightUtilizationPct));
+  setText('x10-spark-budget-current',x10Percent(metrics.budgetUtilizationPct));
+  const weightLine = $('x10-spark-weight-line'), budgetLine = $('x10-spark-budget-line'), pointGroup = $('x10-spark-points');
+  if (weightLine) weightLine.setAttribute('d',pathFor('weight'));
+  if (budgetLine) budgetLine.setAttribute('d',pathFor('budget'));
+  if (pointGroup) pointGroup.innerHTML = points.map((point,index) => {
+    const x = points.length < 2 ? left + width / 2 : left + index / (points.length - 1) * width;
+    const yWeight = bottom - Math.max(0,Math.min(maxValue,point.weight)) / maxValue * (bottom - top);
+    const yBudget = bottom - Math.max(0,Math.min(maxValue,point.budget)) / maxValue * (bottom - top);
+    const title = x10Escape(point.action + ' · weight ' + x10Percent(point.weight) + ' · budget ' + x10Percent(point.budget));
+    return '<circle class="x10-spark-weight" cx="' + x.toFixed(1) + '" cy="' + yWeight.toFixed(1) + '" r="2.2"><title>' + title + '</title></circle>' +
+      '<circle class="x10-spark-budget" cx="' + x.toFixed(1) + '" cy="' + yBudget.toFixed(1) + '" r="2.2"><title>' + title + '</title></circle>';
+  }).join('');
+}
+function x10Refresh(payload) {
+  if (!metrics || !payload) return;
+  x10NextAction = payload.action || x10NextAction;
+  x10AddSparkPoint(payload.action || '',payload.sequence);
+  x10RenderDeck();
+  x10RenderDonut();
+  x10RenderSpark();
+  setHidden('x10-analytics',false);
+  setHidden('x10-history',false);
+  x10RenderHistory();
+}
+function x10ClearHistory(button) {
+  if (button.dataset.x10ClearState === 'confirm') {
+    clearTimeout(x10ClearTimer);
+    x10History = [];
+    x10StorageWrite();
+    x10RenderHistory();
+    button.dataset.x10ClearState = '';
+    button.textContent = 'Clear History';
+    showToast('Dispatch history cleared.');
+    return;
+  }
+  button.dataset.x10ClearState = 'confirm';
+  button.textContent = 'Confirm clear?';
+  clearTimeout(x10ClearTimer);
+  x10ClearTimer = setTimeout(() => { button.dataset.x10ClearState = ''; button.textContent = 'Clear History'; },3200);
+}
+function x10PositionTour() {
+  const ring = $('x10-tour-ring'), step = x10TourSteps[x10TourIndex];
+  if (!ring || !step || $('x10-tour')?.hidden) return;
+  const rects = step.selector.split(',').map(selector => document.querySelector(selector.trim())).filter(element => element && element.getClientRects().length);
+  if (!rects.length) { ring.hidden = true; return; }
+  const left = Math.min(...rects.map(element => element.getBoundingClientRect().left)) - 6;
+  const top = Math.min(...rects.map(element => element.getBoundingClientRect().top)) - 6;
+  const right = Math.max(...rects.map(element => element.getBoundingClientRect().right)) + 6;
+  const bottom = Math.max(...rects.map(element => element.getBoundingClientRect().bottom)) + 6;
+  ring.style.left = Math.max(4,left) + 'px';
+  ring.style.top = Math.max(4,top) + 'px';
+  ring.style.width = Math.max(0,Math.min(window.innerWidth - Math.max(4,left),right - left)) + 'px';
+  ring.style.height = Math.max(0,Math.min(window.innerHeight - Math.max(4,top),bottom - top)) + 'px';
+  ring.hidden = false;
+}
+function x10ScheduleTourPosition() {
+  if (x10TourRaf) cancelAnimationFrame(x10TourRaf);
+  x10TourRaf = requestAnimationFrame(() => { x10TourRaf = 0; x10PositionTour(); });
+}
+function x10RemoveTourListeners() {
+  if (x10TourScrollHandler) window.removeEventListener('scroll',x10TourScrollHandler,true);
+  if (x10TourResizeHandler) window.removeEventListener('resize',x10TourResizeHandler);
+  x10TourScrollHandler = null;
+  x10TourResizeHandler = null;
+  if (x10TourRaf) cancelAnimationFrame(x10TourRaf);
+  x10TourRaf = 0;
+}
+function x10CloseTour() {
+  const wasOpen = $('x10-tour') && !$('x10-tour').hidden;
+  setHidden('x10-tour',true);
+  setHidden('x10-tour-ring',true);
+  x10RemoveTourListeners();
+  if (wasOpen) {
+    if (activeView !== 'command') showView('command');
+    $('x10-guided-demo')?.focus();
+  }
+}
+function x10SetTourStep(index) {
+  x10TourIndex = Math.max(0,Math.min(x10TourSteps.length - 1,index));
+  const step = x10TourSteps[x10TourIndex];
+  if (activeView !== step.view) showView(step.view);
+  setText('x10-tour-title',step.title);
+  setText('x10-tour-copy',step.copy);
+  setText('x10-tour-count',(x10TourIndex + 1) + ' / ' + x10TourSteps.length);
+  const back = $('x10-tour-back'), next = $('x10-tour-next');
+  if (back) back.disabled = x10TourIndex === 0;
+  if (next) next.textContent = x10TourIndex === x10TourSteps.length - 1 ? 'Finish' : 'Next';
+  const target = document.querySelector(step.selector.split(',')[0].trim());
+  target?.scrollIntoView({behavior:document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth',block:'center',inline:'nearest'});
+  x10ScheduleTourPosition();
+}
+function x10StartTour() {
+  if (!$('x10-tour')) return;
+  if (!$('x10-tour').hidden) { x10CloseTour(); return; }
+  if (!$('x10-manifest-view')?.hidden) x10CloseManifest();
+  showView('command');
+  x10TourIndex = 0;
+  setHidden('x10-tour',false);
+  setHidden('x10-tour-ring',false);
+  x10TourScrollHandler = () => x10ScheduleTourPosition();
+  x10TourResizeHandler = () => x10ScheduleTourPosition();
+  window.addEventListener('scroll',x10TourScrollHandler,true);
+  window.addEventListener('resize',x10TourResizeHandler);
+  requestAnimationFrame(() => requestAnimationFrame(() => { x10SetTourStep(0); $('x10-tour-next')?.focus(); }));
+}
+function x10HandleTourAction(action) {
+  if (action === 'back') x10SetTourStep(x10TourIndex - 1);
+  else if (action === 'next') {
+    if (x10TourIndex === x10TourSteps.length - 1) x10CloseTour();
+    else x10SetTourStep(x10TourIndex + 1);
+  } else if (action === 'skip') x10CloseTour();
+}
+function x10PrintCurrentDispatch() {
+  if (dispatchModalState === 'dispatched') {
+    const id = $('x10-dispatch-id')?.textContent;
+    const record = x10History.find(item => item.manifestId === id);
+    if (record) x10PrintManifest(record,'DISPATCHED');
+    return;
+  }
+  const preview = x10Snapshot();
+  preview.manifestId = 'PRE-' + preview.manifestId;
+  preview.status = 'PRE-DISPATCH';
+  x10PrintManifest(preview,'PRE-DISPATCH');
+}
+function x10BindFeatures() {
+  x10LoadHistory();
+  const donut = $('x10-donut');
+  if (donut) {
+    donut.addEventListener('click',event => {
+      const metricButton = event.target instanceof Element ? event.target.closest('[data-x10-metric]') : null;
+      if (metricButton && donut.contains(metricButton)) {
+        x10Metric = metricButton.dataset.x10Metric === 'cost' ? 'cost' : 'weight';
+        x10RenderDonut();
+        return;
+      }
+      const legend = event.target instanceof Element ? event.target.closest('.x10-legend-row') : null;
+      if (legend && donut.contains(legend)) {
+        x10HighlightedCategory = x10HighlightedCategory === legend.dataset.x10Category ? '' : legend.dataset.x10Category;
+        x10SetHighlight(x10HighlightedCategory);
+      }
+    });
+    donut.addEventListener('pointerover',event => {
+      const row = event.target instanceof Element ? event.target.closest('.x10-legend-row') : null;
+      if (row && donut.contains(row)) { x10HighlightedCategory = row.dataset.x10Category || ''; x10SetHighlight(x10HighlightedCategory); }
+    });
+    donut.addEventListener('pointerout',event => {
+      const row = event.target instanceof Element ? event.target.closest('.x10-legend-row') : null;
+      if (row && donut.contains(row) && (!event.relatedTarget || !row.contains(event.relatedTarget))) { x10HighlightedCategory = ''; x10SetHighlight(''); }
+    });
+    donut.addEventListener('focusin',event => {
+      const row = event.target instanceof Element ? event.target.closest('.x10-legend-row') : null;
+      if (row && donut.contains(row)) { x10HighlightedCategory = row.dataset.x10Category || ''; x10SetHighlight(x10HighlightedCategory); }
+    });
+    donut.addEventListener('focusout',event => {
+      const row = event.target instanceof Element ? event.target.closest('.x10-legend-row') : null;
+      if (row && donut.contains(row) && (!event.relatedTarget || !donut.contains(event.relatedTarget))) { x10HighlightedCategory = ''; x10SetHighlight(''); }
+    });
+  }
+  const history = $('x10-history');
+  if (history) history.addEventListener('click',event => {
+    const clearButton = event.target instanceof Element ? event.target.closest('#x10-history-clear') : null;
+    if (clearButton) { x10ClearHistory(clearButton); return; }
+    const row = event.target instanceof Element ? event.target.closest('[data-x10-manifest-id]') : null;
+    if (row) {
+      const record = x10History.find(item => item.manifestId === row.dataset.x10ManifestId);
+      if (record) x10OpenManifest(record);
+    }
+  });
+  const viewer = $('x10-manifest-view');
+  if (viewer) viewer.addEventListener('click',event => {
+    const close = event.target instanceof Element ? event.target.closest('#x10-view-close, #x10-view-close-top') : null;
+    if (close || event.target === viewer) x10CloseManifest();
+  });
+  on('x10-view-print','click',() => { if (x10ViewerRecord) x10PrintManifest(x10ViewerRecord,x10ViewerRecord.status); });
+  on('x10-print-dispatch','click',x10PrintCurrentDispatch);
+  on('x10-guided-demo','click',x10StartTour);
+  const tour = $('x10-tour');
+  if (tour) tour.addEventListener('click',event => {
+    const button = event.target instanceof Element ? event.target.closest('[data-x10-tour-action]') : null;
+    if (button && tour.contains(button)) x10HandleTourAction(button.dataset.x10TourAction);
+  });
+  document.addEventListener('keydown',event => {
+    const dialog = $('x10-manifest-view'), tourDialog = $('x10-tour');
+    if (event.key === 'Escape' && dialog && !dialog.hidden) {
+      event.preventDefault(); event.stopImmediatePropagation(); x10CloseManifest(); return;
+    }
+    if (event.key === 'Escape' && tourDialog && !tourDialog.hidden) {
+      event.preventDefault(); event.stopImmediatePropagation(); x10CloseTour(); return;
+    }
+    if (event.key === 'Tab' && dialog && !dialog.hidden) {
+      const focusable = [...dialog.querySelectorAll('button:not(:disabled)')];
+      if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    if (tourDialog && !tourDialog.hidden && tourDialog.contains(document.activeElement) && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      event.preventDefault(); x10HandleTourAction(event.key === 'ArrowRight' ? 'next' : 'back');
+    }
+  },true);
+  window.addEventListener('afterprint',() => setHidden('x10-print-root',true));
+}
+x10BindFeatures();
+// End of Smart-Trolley X10 browser-only features.
