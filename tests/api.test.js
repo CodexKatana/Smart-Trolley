@@ -50,6 +50,9 @@ function assertSecurityHeaders(response) {
   assert.match(response.headers.get('permissions-policy') || '', /geolocation=\(\)/);
   const csp = response.headers.get('content-security-policy') || '';
   for (const directive of ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'"]) assert.ok(csp.includes(directive));
+  const scripts = csp.split(';').map(value => value.trim()).find(value => value.startsWith('script-src ')) || '';
+  assert.ok(scripts.includes("'self'"));
+  assert.doesNotMatch(scripts, /unsafe-(?:inline|eval)/);
   assert.equal(response.headers.get('x-powered-by'), null);
   assert.equal(response.headers.get('access-control-allow-origin'), null);
 }
@@ -94,9 +97,17 @@ describe('Smart-Trolley Express API security and response contract', () => {
     assert.equal((await request('GET', '/api/missing')).response.headers.get('cache-control'), 'no-store');
   });
 
-  it('sets no-cache on index and one-hour public caching on static assets', async () => {
+  it('sets no-cache on index and one-hour public caching on the stylesheet', async () => {
     assert.equal((await request('GET', '/')).response.headers.get('cache-control'), 'no-cache');
-    assert.equal((await request('GET', '/app.js?v=12')).response.headers.get('cache-control'), 'public, max-age=3600');
+    assert.equal((await request('GET', '/styles.css?v=13')).response.headers.get('cache-control'), 'public, max-age=3600');
+  });
+
+  it('serves frontend modules as JavaScript without a stale cache lifetime', async () => {
+    const { response, text } = await request('GET', '/js/main.js?v=13');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') || '', /javascript/i);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    assert.match(text, /initialize\(\)/);
   });
 
   it('GET /api/catalog returns ten products with the documented fields', async () => {

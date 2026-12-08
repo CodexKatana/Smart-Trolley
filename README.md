@@ -28,6 +28,38 @@ Ops AI Advisor uses the server-recalculated trolley state, alerts, and context n
 
 The browser loads the single-host Express app and catalog, then sends `/api/trolley/evaluate` requests with the current state and requested action. Express structurally validates the request, whitelists accepted fields, and calls `trolleyEngine.js` to recompute all results. The browser renders the returned state and metrics, updates the active zones and session journal, and sends `/api/trolley/analyze` when the operator requests guidance. Dispatch performs a fresh evaluation before it opens the manifest flow.
 
+### Project Structure
+
+~~~text
+Smart-Trolley/
+├── server.js                    # Express setup and process lifecycle
+├── trolleyEngine.js             # Pure catalog calculations and rules
+├── src/
+│   ├── config.js                # Limits, defaults, and industrial catalog
+│   ├── routes.js                # Health, catalog, evaluate, and analyze routes
+│   ├── validation.js            # Request allowlists and structural validation
+│   └── middleware/
+│       └── security.js          # Headers, API limiting, cache, and errors
+├── public/
+│   ├── index.html
+│   ├── styles.css
+│   └── js/
+│       ├── main.js              # Frontend state and application wiring
+│       ├── api.js               # Relative API client
+│       ├── constants.js         # Shared UI configuration
+│       ├── storage.js           # Safe history and preference persistence
+│       ├── utils.js              # Formatting, escaping, and CSV helpers
+│       ├── visualizers.js       # Barcode, bay, chart, and SVG helpers
+│       ├── modals.js            # Shared dialog and focus controller
+│       ├── views/               # One view renderer per workspace tab
+│       └── features/            # Scanning, shifts, camera, dispatch, and tools
+└── tests/
+    ├── api.test.js
+    ├── frontend.modules.test.js
+    ├── frontend.static.test.js
+    └── trolleyEngine.test.js
+~~~
+
 ### API Endpoints
 
 | Method | Path | Purpose | Request | Response | Status codes |
@@ -61,11 +93,11 @@ The console includes a keyboard-first skip link, one named main landmark, semant
 
 | Evaluation parameter | Concrete implementation |
 | --- | --- |
-| Code Quality | CommonJS Express app factory, documented engine and route logic, bounded validation helpers, and clear error envelopes in `server.js` and `trolleyEngine.js`. |
+| Code Quality | Small Express entry point, separated configuration, route, validation, security, frontend view and feature modules, and pure engine calculations. |
 | Problem Statement Alignment | Stateless industrial pick evaluation, a 10-SKU catalog, safety alerts, warehouse zones, and dispatch flow across `public/` and the API. |
 | Security | Security middleware, request limits and rate limiting, server-derived metrics, escaped dynamic rendering, and sanitized local dispatch history. |
-| Testing | Zero-dependency Node test suite in `tests/trolleyEngine.test.js`, `tests/api.test.js`, and `tests/frontend.static.test.js`; 101 automated cases cover calculations, API contracts, security, and static accessibility checks. |
-| Efficiency | No frontend build step or new dependency; static assets use one-hour caching, the HTML revalidates, background health polling pauses while hidden, and timers, object URLs, streams, and global listeners have cleanup paths. |
+| Testing | Zero-dependency Node test suite across engine, API, frontend module, and static accessibility tests; 115 automated cases cover calculations, contracts, security, utility behavior, and safe storage. |
+| Efficiency | No frontend build step or new dependency; styles use one-hour caching, HTML and JavaScript modules revalidate, background health polling pauses while hidden, and timers, object URLs, streams, and global listeners have cleanup paths. |
 | Accessibility | Semantic landmarks, WCAG contrast targets, keyboard-accessible dialogs and controls, screen-reader announcements, validation descriptions, and reduced-motion handling. |
 
 ## Assumptions Made
@@ -99,7 +131,7 @@ The server listens on port 3000 by default. Set `PORT` to use a host-provided po
 | `OPENAI_API_KEY` | Optional OpenAI recommendation provider | unset; deterministic fallback |
 | `OPENAI_MODEL` | Optional OpenAI model name | `gpt-4o-mini` |
 
-The automated suite has 101 built-in test cases across three files: engine catalog, calculation, compatibility, validation, purity, and determinism checks; API contract, security-header, cache, body-limit, route, limiter, and child-process deployment checks; and static DOM, accessibility, CSP, dark-theme, cache-buster, and `escapeHtml` checks.
+The automated suite has 115 built-in test cases across four files: engine catalog, calculation, compatibility, validation, purity, and determinism checks; API contract, security-header, cache, body-limit, route, limiter, and child-process deployment checks; frontend module behavior and persistence checks; and static DOM, accessibility, CSP, dark-theme, cache-buster, and `escapeHtml` checks.
 
 ### 30-Second Judge Walkthrough
 

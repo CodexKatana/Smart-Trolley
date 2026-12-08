@@ -8,8 +8,18 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'public', 'styles.css'), 'utf8');
-const app = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
-const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+const frontendFiles = [];
+function collectFrontend(directory) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) collectFrontend(filename);
+    else if (entry.name.endsWith('.js')) frontendFiles.push(filename);
+  }
+}
+collectFrontend(path.join(root, 'public', 'js'));
+const app = frontendFiles.map(filename => fs.readFileSync(filename, 'utf8')).join('\n');
+const api = fs.readFileSync(path.join(root, 'public', 'js', 'api.js'), 'utf8');
+const security = fs.readFileSync(path.join(root, 'src', 'middleware', 'security.js'), 'utf8');
 
 function attributes(tag) {
   const output = {};
@@ -62,9 +72,9 @@ describe('Smart-Trolley frontend static audits', () => {
     assert.deepEqual([...new Set(missing)], []);
   });
 
-  it('uses the v12 cache bust and preserves the protected camera-bar block once', () => {
-    assert.match(html, /href="\/styles\.css\?v=12"/);
-    assert.match(html, /src="\/app\.js\?v=12"/);
+  it('uses the v13 cache bust and preserves the protected camera-bar block once', () => {
+    assert.match(html, /href="\/styles\.css\?v=13"/);
+    assert.match(html, /src="js\/main\.js\?v=13"/);
     assert.equal((html.match(/<!-- ST_CAM_FIX_START -->/g) || []).length, 1);
     assert.equal((html.match(/<!-- ST_CAM_FIX_END -->/g) || []).length, 1);
   });
@@ -124,8 +134,8 @@ describe('Smart-Trolley frontend static audits', () => {
     assert.doesNotMatch(html, /\btabindex\s*=\s*["'](?:[1-9]\d*)["']/i);
   });
 
-  it('keeps the inline camera initializer compatible with the served CSP and forbids inline handlers', () => {
-    const csp = server.match(/Content-Security-Policy['"],\s*"([^"]+)"/i)?.[1] || '';
+  it('keeps the camera UI compatible with the served CSP and forbids inline handlers', () => {
+    const csp = security.match(/Content-Security-Policy['"],\s*"([^"]+)"/i)?.[1] || '';
     const scriptPolicy = csp.match(/script-src\s+([^;]+)/i)?.[1] || "'self'";
     const stylePolicy = csp.match(/style-src\s+([^;]+)/i)?.[1] || "'self'";
     const inlineScripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -140,7 +150,7 @@ describe('Smart-Trolley frontend static audits', () => {
   it('uses the marked escapeHtml helper for all five HTML-sensitive characters and nullable values', () => {
     const start = app.indexOf('// X12_ESCAPE_START'), end = app.indexOf('// X12_ESCAPE_END');
     assert.ok(start >= 0 && end > start, 'escapeHtml markers are present and ordered');
-    const source = app.slice(start + '// X12_ESCAPE_START'.length, end);
+    const source = app.slice(start + '// X12_ESCAPE_START'.length, end).replace('export function escapeHtml', 'function escapeHtml');
     const context = {};
     vm.runInNewContext(`${source}\nthis.escapeHtml = escapeHtml;`, context);
     const escapeHtml = context.escapeHtml;
@@ -152,9 +162,9 @@ describe('Smart-Trolley frontend static audits', () => {
   });
 
   it('uses relative API paths and avoids inline JavaScript, browser dialogs, or external assets', () => {
-    assert.match(app, /api\('\/api\/catalog'/);
-    assert.match(app, /api\('\/api\/trolley\/evaluate'/);
-    assert.match(app, /api\('\/api\/trolley\/analyze'/);
+    assert.match(api, /requestApi\('\/api\/catalog'/);
+    assert.match(api, /requestApi\('\/api\/trolley\/evaluate'/);
+    assert.match(api, /requestApi\('\/api\/trolley\/analyze'/);
     assert.doesNotMatch(app, /https?:\/\/localhost(?::\d+)?/i);
     assert.doesNotMatch(app, /\b(?:alert|confirm|prompt)\s*\(/);
     assert.doesNotMatch(app, /\beval\s*\(|\bnew\s+Function\s*\(/);
