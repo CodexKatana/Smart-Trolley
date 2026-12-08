@@ -30,6 +30,7 @@ let dispatchModalState = 'closed';
 let reducedMotionUserChoice = false;
 let reducedMotionQuery = null;
 const journal = [];
+const x11JournalLog = [];
 const categories = ['All', 'Mechanical', 'Electrical', 'Chemical/Hazmat', 'Packaging', 'Safety'];
 const money = value => `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const number = (value, digits = 2) => Number(value).toLocaleString('en-US', { maximumFractionDigits: digits });
@@ -137,6 +138,7 @@ function setMutationPending(pending) {
     if (pending || summaryPending) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');
   });
+  document.querySelectorAll('.x11-shift-option, .x11-palette-option').forEach(button => { button.disabled = pending || summaryPending; });
 }
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -287,8 +289,11 @@ function renderAll() {
   x10Refresh({ state: currentState(), metrics: metrics, alerts: alerts, action: x10NextAction, sequence: x10EvaluationSequence });
 }
 function addJournal(message) {
-  journal.push({ message, time: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date()) });
+  const now = new Date();
+  journal.push({ message, time: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now) });
   if (journal.length > 80) journal.shift();
+  x11JournalLog.push({ timestampIso: now.toISOString(), action: x11JournalAction(message), details: String(message), level: /failed|error|blocked/i.test(message) ? 'error' : /unscanned|refused|hazmat/i.test(message) ? 'warning' : '' });
+  if (x11JournalLog.length > 500) x11JournalLog.shift();
   renderJournal();
 }
 function showView(name) {
@@ -296,10 +301,10 @@ function showView(name) {
   if (!active) return;
   activeView = name;
   document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === active.id));
-  document.querySelectorAll('.nav-link').forEach(button => button.classList.toggle('active', button.dataset.view === name));
+  document.querySelectorAll('.nav-link').forEach(button => { button.classList.toggle('active', button.dataset.view === name); button.setAttribute('aria-current', button.dataset.view === name ? 'page' : 'false'); });
   setText('viewCrumb', active.dataset.title || 'Operations');
   closeDrawer();
-  window.scrollTo({ top: 0, behavior: document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth' });
+  window.scrollTo({ top: 0, behavior: x11MotionReduced() ? 'auto' : 'smooth' });
 }
 function closeDrawer() {
   const sidebar = $('sidebar'), shade = $('drawerShade'), toggle = $('sidebarToggle');
@@ -486,7 +491,7 @@ async function generatePickSlip() {
 function dispatchBlock(reason) {
   setText('dispatchBlockReason', reason);
   setHidden('dispatchBlock', false);
-  $('dispatchBlock')?.scrollIntoView({ behavior: document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth', block: 'center' });
+  $('dispatchBlock')?.scrollIntoView({ behavior: x11MotionReduced() ? 'auto' : 'smooth', block: 'center' });
 }
 function dispatchReason() {
   return unscannedDrop ? 'Resolve the unscanned item refusal with a clean camera scan before dispatch.' : metrics?.totalItems === 0 ? 'The trolley is empty. Add and verify items before dispatching this pick.' : metrics?.status === 'LIMIT_EXCEEDED' ? 'The trolley exceeds its configured weight or budget limit. Rebalance the pick before dispatch.' : '';
@@ -728,27 +733,25 @@ on('dispatchButton', 'click', async () => {
     const live = await evaluate('updateConfig', { config: { maxWeightKg: state.maxWeightKg, maxBudget: state.maxBudget, contextNote: state.contextNote } });
     if (!live) return;
     const reason = dispatchReason();
-    if (reason) {
-      dispatchBlock(reason);
-      return;
-    }
+    if (reason) { dispatchBlock(reason); return; }
+    x11PendingDispatch = x10Snapshot();
     fillManifest();
-    const x10Record = x10RecordDispatch();
-    x10RenderDispatchExtras(x10Record);
-    dispatchModalState = 'dispatched';
-    setText('manifestEyebrow', 'DISPATCH CONTROL · MANIFEST READY');
-    setText('manifestTitle', 'Pick Dispatched — Manifest Ready');
-    setText('manifestSubtitle', 'The live trolley state was verified. Review this manifest, then start a fresh pick when ready.');
-    setHidden('cancelDispatchButton', true);
-    setHidden('confirmDispatchButton', true);
-    setHidden('freshPickButton', false);
+    x10RenderDispatchExtras(x11PendingDispatch,'PRE-DISPATCH');
+    dispatchModalState = 'preview';
+    setText('manifestEyebrow','DISPATCH CONTROL · VERIFY LIVE STATE');
+    setText('manifestTitle','Confirm dispatch');
+    setText('manifestSubtitle','Review the captured pick snapshot, then confirm dispatch to save its manifest.');
+    setHidden('cancelDispatchButton',false);
+    setHidden('confirmDispatchButton',false);
+    setHidden('freshPickButton',true);
     $('manifestDialog')?.showModal();
-    addJournal('Pick dispatched · manifest ready');
-    showToast('Pick dispatched. Manifest ready.');
+    addJournal('Dispatch manifest preview opened');
   } catch (error) { showError(error.message); }
 });
 on('confirmDispatchButton', 'click', async () => {
   if (mutationPending || shiftRunning || dispatchModalState !== 'preview') return;
+  const button = $('confirmDispatchButton');
+  if (button) { button.disabled = true; button.setAttribute('aria-busy','true'); button.textContent = 'Dispatching…'; }
   try {
     const live = await evaluate('updateConfig', { config: { maxWeightKg: state.maxWeightKg, maxBudget: state.maxBudget, contextNote: state.contextNote } });
     if (!live) return;
@@ -756,12 +759,13 @@ on('confirmDispatchButton', 'click', async () => {
     if (reason) {
       $('manifestDialog')?.close();
       dispatchModalState = 'closed';
+      x11PendingDispatch = null;
       dispatchBlock(reason);
       return;
     }
-    fillManifest();
-    const x10Record = x10RecordDispatch();
-    x10RenderDispatchExtras(x10Record);
+    const record = x10RecordDispatch(x11PendingDispatch || x10Snapshot());
+    if (!record) throw new Error('The dispatch manifest snapshot could not be saved.');
+    x10RenderDispatchExtras(record,'DISPATCHED');
     dispatchModalState = 'dispatched';
     setText('manifestEyebrow', 'DISPATCH CONTROL · MANIFEST READY');
     setText('manifestTitle', 'Pick Dispatched — Manifest Ready');
@@ -772,10 +776,17 @@ on('confirmDispatchButton', 'click', async () => {
     addJournal('Pick dispatched · manifest ready');
     showToast('Pick dispatched. Manifest ready.');
   } catch (error) { showError(error.message); }
+  finally {
+    if (button) { button.disabled = false; button.removeAttribute('aria-busy'); if (dispatchModalState === 'preview') button.innerHTML = 'Confirm dispatch <span>↗</span>'; }
+  }
 });
 on('manifestDialog', 'close', () => {
-  if (dispatchModalState === 'preview') addJournal('Dispatch confirmation cancelled');
+  if (dispatchModalState === 'preview') {
+    addJournal('Dispatch confirmation cancelled');
+    setHidden('x10-dispatch-extras',true);
+  }
   dispatchModalState = 'closed';
+  x11PendingDispatch = null;
 });
 on('freshPickButton', 'click', async () => {
   if (mutationPending) return;
@@ -839,7 +850,7 @@ on('advisorGenerate', 'click', generateAdvice);
 on('advisorRefresh', 'click', generateAdvice);
 on('quickbarAlerts', 'click', () => {
   showView('command');
-  requestAnimationFrame(() => $('activeAlerts')?.scrollIntoView({ behavior: document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth', block: 'center' }));
+  requestAnimationFrame(() => $('activeAlerts')?.scrollIntoView({ behavior: x11MotionReduced() ? 'auto' : 'smooth', block: 'center' }));
 });
 on('catalogSearch', 'input', renderCatalog);
 on('dismissError', 'click', clearError);
@@ -892,9 +903,461 @@ window.addEventListener('beforeunload', () => {
   cameraStream = null;
 });
 start();
+// ===== ST v11 FINAL UPGRADES =====
+// X11_PALETTE_REGISTRY_START
+var X11_PALETTE_REGISTRY = [
+  {group:'Navigation',label:'01 Command Center',kind:'navigation',view:'command',description:'Live pick KPIs, scan controls, alerts and dispatch.',keywords:'home active trolley overview'},
+  {group:'Navigation',label:'02 SKU Catalog',kind:'navigation',view:'catalog',description:'Search and browse industrial warehouse SKUs.',keywords:'inventory products parts'},
+  {group:'Navigation',label:'03 Floor & Scan Log',kind:'navigation',view:'floor',description:'Warehouse zones, action journal and audit export.',keywords:'warehouse zones activity history'},
+  {group:'Navigation',label:'04 Ops AI Advisor',kind:'navigation',view:'advisor',description:'Generate a grounded operational recommendation.',keywords:'ai guidance shift summary'},
+  {group:'Navigation',label:'05 Safety & SOP Manual',kind:'navigation',view:'sop',description:'Industrial handling and escalation procedures.',keywords:'safety hazmat procedures manual'},
+  {group:'Navigation',label:'06 Limits & Settings',kind:'navigation',view:'settings',description:'Configure weight, budget and shift context.',keywords:'preferences configuration limits'},
+  {group:'Operations Actions',label:'Run Live Shift',kind:'action',action:'run-live-shift',description:'Run the three-part live scan demonstration.',keywords:'demo sequence'},
+  {group:'Operations Actions',label:'Quick Scan Demo Load',kind:'action',action:'quick-scan',description:'Load the mixed demo pick and refresh all live views.',keywords:'quick scan demo items'},
+  {group:'Operations Actions',label:'Simulate Unscanned Drop',kind:'action',action:'unscanned-drop',description:'Place the scan station on refusal hold.',keywords:'camera alert refusal'},
+  {group:'Operations Actions',label:'Toggle Live Optical Cam',kind:'action',action:'toggle-live-cam',description:'Open or close the camera and scan simulator.',keywords:'scanner camera optical'},
+  {group:'Operations Actions',label:'Complete & Dispatch Pick',kind:'action',action:'dispatch-pick',description:'Verify current state and open the dispatch manifest.',keywords:'manifest dispatch'},
+  {group:'Operations Actions',label:'Start Guided Demo Tour',kind:'action',action:'guided-tour',description:'Start the four-stop guided walkthrough.',keywords:'tour walkthrough'},
+  {group:'Operations Actions',label:'Export Audit CSV',kind:'action',action:'export-csv',description:'Download the current snapshot, journal and dispatch history.',keywords:'csv audit download'},
+  {group:'Operations Actions',label:'Download Pick Slip',kind:'action',action:'pick-slip',description:'Download a text pick slip for the current trolley.',keywords:'pick slip file'},
+  {group:'Operations Actions',label:'Reset Trolley',kind:'action',action:'reset-trolley',description:'Clear the current pick after a second confirmation.',keywords:'clear start over'}
+];
+// X11_PALETTE_REGISTRY_END
+// X11_SHIFT_PRESETS_START
+var X11_SHIFT_PRESETS = [
+  {label:'Shift A - Warehouse Pick #1',maxWeightKg:100,maxBudget:1000},
+  {label:'Shift B - Heavy Mechanical Run',maxWeightKg:150,maxBudget:1800},
+  {label:'Shift C - Precision Inspection',maxWeightKg:60,maxBudget:750}
+];
+// X11_SHIFT_PRESETS_END
+// X11_CSV_START
+var X11_CSV_HEADER = ['RecordType','Timestamp','ShiftLabel','ManifestID','EventOrAction','ItemCount','TotalWeightKg','TotalCostUSD','Status','Details'];
+function x11CsvSafeText(value) {
+  var text = String(value == null ? '' : value);
+  return /^[\t\r\n ]*[=+\-@]/.test(text) ? "'" + text : text;
+}
+function x11CsvEscapeCell(value,index) {
+  var text = String(value == null ? '' : value);
+  if ([0,1,2,3,4,8,9].indexOf(index) !== -1) text = x11CsvSafeText(text);
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g,'""') + '"' : text;
+}
+function x11BuildCsv(rows) {
+  var safeRows = Array.isArray(rows) ? rows : [];
+  var lines = [X11_CSV_HEADER].concat(safeRows).map(function(row) {
+    var cells = Array.isArray(row) ? row : X11_CSV_HEADER.map(function(key) { return row && row[key] != null ? row[key] : ''; });
+    return X11_CSV_HEADER.map(function(_key,index) { return x11CsvEscapeCell(cells[index],index); }).join(',');
+  });
+  return '\uFEFF' + lines.join('\r\n');
+}
+// X11_CSV_END
+let x11PaletteOpen = false;
+let x11PaletteItems = [];
+let x11PaletteActive = 0;
+let x11PaletteReturnFocus = null;
+let x11ShiftMenuOpen = false;
+let x11ExportPending = false;
+let x11ResetConfirmUntil = 0;
+let x11ResetConfirmTimer = null;
+let x11ExportRestoreTimer = null;
+let x11PendingDispatch = null;
+
+function x11MotionReduced() {
+  return Boolean(document.body.classList.contains('reduced-motion') ||
+    (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+}
+function x11JournalAction(message) {
+  var text = String(message || '');
+  if (/unscanned/i.test(text)) return 'UNSCANNED_DROP';
+  if (/clean camera scan|resolve/i.test(text)) return 'RESOLVE';
+  if (/quick scan/i.test(text)) return 'QUICK_SCAN';
+  if (/remove/i.test(text)) return 'REMOVE';
+  if (/reset|fresh pick/i.test(text)) return 'RESET';
+  if (/limit|preset|context/i.test(text)) return 'APPLY_LIMITS';
+  if (/dispatch/i.test(text)) return 'DISPATCH';
+  if (/add|scan|live shift|rapid shelf/i.test(text)) return 'ADD';
+  return 'ACTION';
+}
+function x11RenderShiftSwitcher() {
+  var input = $('shiftLabel'), current = $('x11-shift-current'), trigger = $('x11-shift-trigger');
+  if (!input || !current || !trigger) return;
+  var label = input.value.trim();
+  var preset = X11_SHIFT_PRESETS.find(function(item) {
+    return item.label === label && item.maxWeightKg === state.maxWeightKg && item.maxBudget === state.maxBudget;
+  });
+  current.textContent = preset ? preset.label : 'Custom';
+  trigger.setAttribute('aria-label',preset ? 'Shift preset: ' + preset.label : 'Custom shift settings');
+}
+function x11RenderShiftOptions() {
+  var host = $('x11-shift-options');
+  if (!host) return;
+  var label = ($('shiftLabel') && $('shiftLabel').value.trim()) || '';
+  var presetIndex = X11_SHIFT_PRESETS.findIndex(function(item) {
+    return item.label === label && item.maxWeightKg === state.maxWeightKg && item.maxBudget === state.maxBudget;
+  });
+  var html = X11_SHIFT_PRESETS.map(function(item,index) {
+    var selected = presetIndex === index;
+    return '<button id="x11-shift-option-' + index + '" class="x11-shift-option" type="button" role="option" aria-selected="' + selected +
+      '" data-x11-preset-index="' + index + '"><b>' + escapeHtml(item.label) + '</b><small>' + number(item.maxWeightKg,3) +
+      ' kg · ' + money(item.maxBudget) + '</small><span>' + (selected ? 'CURRENT' : 'APPLY') + '</span></button>';
+  }).join('');
+  var customSelected = presetIndex < 0;
+  html += '<button id="x11-shift-option-custom" class="x11-shift-option x11-custom-option" type="button" role="option" aria-selected="' +
+    customSelected + '" data-x11-preset-index="custom"><b>Custom</b><small>Keep current label and limits</small><span>' +
+    (customSelected ? 'CURRENT' : 'SELECT') + '</span></button>';
+  host.innerHTML = html;
+}
+function x11OpenShiftMenu() {
+  if (x11PaletteOpen) return;
+  var panel = $('x11-shift-popover'), trigger = $('x11-shift-trigger');
+  if (!panel || !trigger) return;
+  x11RenderShiftOptions();
+  panel.hidden = false;
+  x11ShiftMenuOpen = true;
+  trigger.setAttribute('aria-expanded','true');
+  var selected = panel.querySelector('[aria-selected="true"]') || panel.querySelector('[role="option"]');
+  selected && selected.focus();
+}
+function x11CloseShiftMenu(returnFocus) {
+  var panel = $('x11-shift-popover'), trigger = $('x11-shift-trigger');
+  if (!x11ShiftMenuOpen && (!panel || panel.hidden)) return;
+  x11ShiftMenuOpen = false;
+  if (panel) panel.hidden = true;
+  if (trigger) {
+    trigger.setAttribute('aria-expanded','false');
+    if (returnFocus) trigger.focus();
+  }
+}
+async function x11ApplyShiftPreset(index) {
+  var preset = X11_SHIFT_PRESETS[index], trigger = $('x11-shift-trigger');
+  if (!preset || mutationPending || summaryPending) return;
+  if (trigger) { trigger.disabled = true; trigger.setAttribute('aria-busy','true'); }
+  try {
+    var result = await evaluate('updateConfig',{config:{maxWeightKg:preset.maxWeightKg,maxBudget:preset.maxBudget,contextNote:state.contextNote}});
+    if (!result) return;
+    setValue('shiftLabel',preset.label);
+    setValue('settingsShift',preset.label);
+    x11RenderShiftSwitcher();
+    x11RenderShiftOptions();
+    addJournal('Applied shift preset · ' + preset.label);
+    showToast(preset.label + ' limits applied.');
+    x11CloseShiftMenu(false);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    if (trigger) { trigger.disabled = false; trigger.removeAttribute('aria-busy'); }
+  }
+}
+function x11PaletteSourceItems() {
+  var base = X11_PALETTE_REGISTRY.map(function(item) { return Object.assign({},item); });
+  var products = catalog.map(function(product) {
+    return {group:'SKU Catalog',label:product.sku + ' · ' + product.name,kind:'sku',sku:product.sku,
+      description:product.category + ' · ' + product.hazardClass,
+      meta:number(product.unitWeightKg,3) + ' kg · ' + money(product.unitCost),
+      keywords:[product.sku,product.name,product.category,product.hazardClass,product.unitWeightKg,product.unitCost].join(' ')};
+  });
+  return base.concat(products);
+}
+function x11RenderPalette() {
+  var host = $('x11-palette-list'), search = $('x11-palette-search'), empty = $('x11-palette-empty');
+  if (!host) return;
+  var query = (search && search.value || '').trim().toLowerCase();
+  var terms = query.split(/\s+/).filter(Boolean);
+  var groups = ['Navigation','Operations Actions','SKU Catalog'];
+  x11PaletteItems = x11PaletteSourceItems().filter(function(item) {
+    var corpus = [item.label,item.description,item.keywords,item.sku,item.category,item.hazardClass].join(' ').toLowerCase();
+    return terms.every(function(term) { return corpus.indexOf(term) !== -1; });
+  });
+  x11PaletteActive = Math.max(0,Math.min(x11PaletteActive,x11PaletteItems.length - 1));
+  var output = groups.map(function(group) {
+    var matching = x11PaletteItems.map(function(item,index) { return {item:item,index:index}; }).filter(function(row) { return row.item.group === group; });
+    if (!matching.length) return '';
+    return '<section class="x11-palette-group-wrap"><h3 class="x11-palette-group">' + escapeHtml(group) + '</h3>' +
+      matching.map(function(row) {
+        var item = row.item, selected = row.index === x11PaletteActive;
+        var label = item.action === 'reset-trolley' && Date.now() < x11ResetConfirmUntil ? 'Confirm Reset Trolley' : item.label;
+        var desc = item.action === 'reset-trolley' && Date.now() < x11ResetConfirmUntil ? 'Run the trolley reset now; this confirmation expires in four seconds.' : item.description;
+        var key = group === 'Navigation' ? item.label.slice(0,2) : group === 'SKU Catalog' ? 'SKU' : '↵';
+        return '<button id="x11-palette-option-' + row.index + '" class="x11-palette-option" type="button" role="option" aria-selected="' +
+          selected + '" aria-posinset="' + (row.index + 1) + '" aria-setsize="' + x11PaletteItems.length +
+          '" data-x11-result-index="' + row.index + '"><span class="x11-palette-key">' + escapeHtml(key) +
+          '</span><span class="x11-palette-copy"><b>' + escapeHtml(label) + '</b><small>' + escapeHtml(desc || '') +
+          '</small></span><span class="x11-palette-meta">' + escapeHtml(item.meta || item.view || '') + '</span></button>';
+      }).join('') + '</section>';
+  }).join('');
+  host.innerHTML = output;
+  if (empty) empty.hidden = x11PaletteItems.length !== 0;
+  if (search) {
+    var active = $('x11-palette-option-' + x11PaletteActive);
+    if (active) search.setAttribute('aria-activedescendant',active.id);
+    else search.removeAttribute('aria-activedescendant');
+  }
+}
+function x11SetPaletteActive(index) {
+  if (!x11PaletteItems.length) return;
+  x11PaletteActive = Math.max(0,Math.min(x11PaletteItems.length - 1,index));
+  var list = $('x11-palette-list');
+  if (!list) return;
+  list.querySelectorAll('[role="option"]').forEach(function(option) {
+    var active = Number(option.dataset.x11ResultIndex) === x11PaletteActive;
+    option.setAttribute('aria-selected',String(active));
+    if (active) {
+      $('x11-palette-search') && $('x11-palette-search').setAttribute('aria-activedescendant',option.id);
+      option.scrollIntoView({block:'nearest',behavior:x11MotionReduced() ? 'auto' : 'smooth'});
+    }
+  });
+}
+function x11OpenPalette() {
+  var palette = $('x11-command-palette'), search = $('x11-palette-search');
+  if (!palette || x11PaletteOpen) return;
+  x11CloseShiftMenu(false);
+  x11PaletteReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  x11PaletteOpen = true;
+  x11PaletteActive = 0;
+  if (!palette.open) palette.showModal();
+  x11RenderPalette();
+  if (search) { search.value = ''; x11RenderPalette(); search.focus(); }
+}
+function x11ClosePalette(returnFocus) {
+  var palette = $('x11-command-palette');
+  if (!palette || !x11PaletteOpen) return;
+  x11PaletteOpen = false;
+  if (palette.open) palette.close();
+  var focusTarget = x11PaletteReturnFocus;
+  x11PaletteReturnFocus = null;
+  if (returnFocus && focusTarget && focusTarget.isConnected && typeof focusTarget.focus === 'function') focusTarget.focus();
+}
+function x11TogglePalette() {
+  if (x11PaletteOpen) x11ClosePalette(true);
+  else x11OpenPalette();
+}
+function x11ClickControl(id) {
+  var button = $(id);
+  if (button && !button.disabled) button.click();
+}
+function x11RunPaletteAction(action) {
+  if (mutationPending || summaryPending) return;
+  if (action === 'reset-trolley') {
+    if (Date.now() >= x11ResetConfirmUntil) {
+      x11ResetConfirmUntil = Date.now() + 4000;
+      showToast('Select Reset Trolley again within 4 seconds to confirm.');
+      x11RenderPalette();
+      clearTimeout(x11ResetConfirmTimer);
+      x11ResetConfirmTimer = setTimeout(function() {
+        x11ResetConfirmUntil = 0;
+        if (x11PaletteOpen) x11RenderPalette();
+      },4000);
+      return;
+    }
+    clearTimeout(x11ResetConfirmTimer);
+    x11ResetConfirmUntil = 0;
+  }
+  x11ClosePalette(false);
+  setTimeout(function() {
+    if (action === 'run-live-shift') x11ClickControl('runLiveShiftButton');
+    else if (action === 'quick-scan') x11ClickControl('quickScanButton');
+    else if (action === 'unscanned-drop') x11ClickControl('unscannedButton');
+    else if (action === 'toggle-live-cam') x11ClickControl($('liveCamDrawer') && !$('liveCamDrawer').hidden ? 'closeLiveCamButton' : 'liveCamButton');
+    else if (action === 'dispatch-pick') x11ClickControl('dispatchButton');
+    else if (action === 'guided-tour') x11ClickControl('x10-guided-demo');
+    else if (action === 'export-csv') x11ExportAuditCsv($('x11-export-audit'));
+    else if (action === 'pick-slip') x11ClickControl('pickSlipButton');
+    else if (action === 'reset-trolley') x11ClickControl('resetButton');
+  },0);
+}
+async function x11AddPaletteSku(sku) {
+  if (mutationPending || shiftRunning) return;
+  var product = catalog.find(function(item) { return item.sku === sku; });
+  if (!product) { showError('That SKU is no longer available in the loaded catalog.'); return; }
+  try {
+    var result = await evaluate('add',{item:{sku:product.sku,quantity:1}},'Rapid shelf scan · ' + product.sku + ' from command palette');
+    if (result) {
+      triggerLaserSweep();
+      playTone();
+      showToast(product.sku + ' scanned onto the trolley.');
+    }
+  } catch (error) {
+    showError(error.message);
+  }
+}
+function x11RunPaletteItem(item) {
+  if (!item) return;
+  if (item.kind === 'navigation') {
+    x11ClosePalette(false);
+    setTimeout(function() { showView(item.view); },0);
+  } else if (item.kind === 'sku') {
+    x11ClosePalette(false);
+    setTimeout(function() { void x11AddPaletteSku(item.sku); },0);
+  } else {
+    x11RunPaletteAction(item.action);
+  }
+}
+function x11BuildAuditRows(now) {
+  var stamp = now instanceof Date ? now.toISOString() : new Date().toISOString();
+  var shift = ($('shiftLabel') && $('shiftLabel').value.trim()) || 'Active pick';
+  var activeAlertCount = alerts.length + (unscannedDrop ? 1 : 0);
+  var currentStatus = activeAlertCount ? 'ALERT (' + activeAlertCount + ')' : 'COMPLIANT';
+  var itemDetails = state.items.map(function(line) { return line.sku + ' x' + line.quantity; });
+  itemDetails.push('Max Weight: ' + number(state.maxWeightKg,3) + ' kg');
+  itemDetails.push('Max Budget: ' + money(state.maxBudget));
+  var rows = [[
+    'CURRENT_SNAPSHOT',stamp,shift,'','SNAPSHOT',
+    metrics ? metrics.totalItems : 0,
+    metrics ? Number(metrics.totalWeightKg).toFixed(3) : '0.000',
+    metrics ? Number(metrics.totalCost).toFixed(2) : '0.00',
+    currentStatus,itemDetails.join('; ')
+  ]];
+  x11JournalLog.slice().sort(function(a,b) { return Date.parse(a.timestampIso) - Date.parse(b.timestampIso); }).forEach(function(entry) {
+    rows.push([
+      'SCAN_JOURNAL',entry.timestampIso || '',shift,'',entry.action || 'ACTION',
+      entry.itemCount == null ? '' : entry.itemCount,
+      entry.totalWeightKg == null ? '' : Number(entry.totalWeightKg).toFixed(3),
+      entry.totalCostUSD == null ? '' : Number(entry.totalCostUSD).toFixed(2),
+      entry.level || '',entry.details || ''
+    ]);
+  });
+  var history = x10StorageRead().slice().reverse();
+  history.forEach(function(record) {
+    rows.push([
+      'DISPATCH_HISTORY',record.createdAt || '',record.shiftLabel || shift,record.manifestId || '',
+      'DISPATCH',record.totalItems == null ? '' : record.totalItems,
+      record.totalWeightKg == null ? '' : Number(record.totalWeightKg).toFixed(3),
+      record.totalCost == null ? '' : Number(record.totalCost).toFixed(2),
+      'DISPATCHED',(record.items || []).map(function(item) { return item.sku + ' x' + item.quantity; }).join('; ')
+    ]);
+  });
+  return rows;
+}
+function x11LocalFileStamp(date) {
+  function two(value) { return String(value).padStart(2,'0'); }
+  return date.getFullYear() + two(date.getMonth() + 1) + two(date.getDate()) + '-' + two(date.getHours()) + two(date.getMinutes());
+}
+function x11ExportAuditCsv(button) {
+  if (x11ExportPending) return;
+  if (!metrics) { showError('Trolley metrics are not ready yet. Try exporting after the API connects.'); return; }
+  x11ExportPending = true;
+  var exportButton = button || $('x11-export-audit');
+  var oldHtml = exportButton ? exportButton.innerHTML : '';
+  if (exportButton) { exportButton.disabled = true; exportButton.setAttribute('aria-busy','true'); }
+  try {
+    var rows = x11BuildAuditRows(new Date());
+    var csv = x11BuildCsv(rows);
+    var blob = new Blob([csv],{type:'text/csv;charset=utf-8'});
+    var url = URL.createObjectURL(blob);
+    var anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'smart-trolley-audit-' + x11LocalFileStamp(new Date()) + '.csv';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); },1000);
+    if (exportButton) exportButton.textContent = 'Exported ✓';
+    addJournal('Audit CSV exported (' + rows.length + ' rows)');
+    showToast('Audit CSV downloaded.');
+    clearTimeout(x11ExportRestoreTimer);
+    x11ExportRestoreTimer = setTimeout(function() {
+      if (exportButton) {
+        exportButton.innerHTML = oldHtml;
+        exportButton.disabled = false;
+        exportButton.removeAttribute('aria-busy');
+      }
+      x11ExportPending = false;
+    },1400);
+  } catch (error) {
+    if (exportButton) { exportButton.innerHTML = oldHtml; exportButton.disabled = false; exportButton.removeAttribute('aria-busy'); }
+    x11ExportPending = false;
+    showError('Could not create the audit CSV: ' + error.message);
+  }
+}
+function x11BindFeatures() {
+  x11RenderShiftSwitcher();
+  on('x11-command-trigger','click',x11TogglePalette);
+  on('x11-palette-close','click',function() { x11ClosePalette(true); });
+  on('x11-palette-search','input',function() { x11PaletteActive = 0; x11RenderPalette(); });
+  on('x11-palette-search','keydown',function(event) {
+    if (event.key === 'ArrowDown') { event.preventDefault(); x11SetPaletteActive(x11PaletteActive + 1); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); x11SetPaletteActive(x11PaletteActive - 1); }
+    else if (event.key === 'Home') { event.preventDefault(); x11SetPaletteActive(0); }
+    else if (event.key === 'End') { event.preventDefault(); x11SetPaletteActive(x11PaletteItems.length - 1); }
+    else if (event.key === 'Enter') { event.preventDefault(); x11RunPaletteItem(x11PaletteItems[x11PaletteActive]); }
+  });
+  delegate('x11-palette-list','click','[data-x11-result-index]',function(_event,button) {
+    x11RunPaletteItem(x11PaletteItems[Number(button.dataset.x11ResultIndex)]);
+  });
+  delegate('x11-palette-list','pointerover','[data-x11-result-index]',function(_event,button) {
+    x11SetPaletteActive(Number(button.dataset.x11ResultIndex));
+  });
+  on('x11-command-palette','click',function(event) {
+    if (event.target === event.currentTarget) x11ClosePalette(true);
+  });
+  on('x11-command-palette','cancel',function(event) {
+    event.preventDefault();
+    x11ClosePalette(true);
+  });
+  on('x11-command-palette','keydown',function(event) {
+    if (event.key === 'Tab' && x11PaletteOpen) {
+      event.preventDefault();
+      $('x11-palette-search') && $('x11-palette-search').focus();
+    }
+  });
+  on('x11-shift-trigger','click',function() {
+    if (x11ShiftMenuOpen) x11CloseShiftMenu(false);
+    else x11OpenShiftMenu();
+  });
+  delegate('x11-shift-options','click','.x11-shift-option',function(_event,button) {
+    if (button.dataset.x11PresetIndex === 'custom') { x11CloseShiftMenu(true); return; }
+    void x11ApplyShiftPreset(Number(button.dataset.x11PresetIndex));
+  });
+  on('x11-shift-trigger','keydown',function(event) {
+    if (['ArrowDown','Enter',' '].includes(event.key)) { event.preventDefault(); x11OpenShiftMenu(); }
+  });
+  on('x11-shift-options','keydown',function(event) {
+    var host = $('x11-shift-options');
+    if (!host) return;
+    var options = Array.from(host.querySelectorAll('[role="option"]'));
+    var index = options.indexOf(event.target.closest('[role="option"]'));
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      if (event.key === 'Home') index = 0;
+      else if (event.key === 'End') index = options.length - 1;
+      else index = (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      options[index] && options[index].focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      x11CloseShiftMenu(true);
+    }
+  });
+  on('x11-export-audit','click',function(event) { x11ExportAuditCsv(event.currentTarget); });
+  delegate('view-floor','click','[data-x11-export]',function(event) { x11ExportAuditCsv(event.currentTarget); });
+  on('shiftLabel','input',x11RenderShiftSwitcher);
+  on('settingsShift','input',x11RenderShiftSwitcher);
+  document.addEventListener('pointerdown',function(event) {
+    var wrapper = document.querySelector('.x11-shift-switcher');
+    if (x11ShiftMenuOpen && wrapper && event.target instanceof Node && !wrapper.contains(event.target)) x11CloseShiftMenu(false);
+  });
+  document.addEventListener('keydown',function(event) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      x11TogglePalette();
+      return;
+    }
+    if (event.key === 'Escape' && x11PaletteOpen) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      x11ClosePalette(true);
+      return;
+    }
+    if (event.key === 'Escape' && x11ShiftMenuOpen) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      x11CloseShiftMenu(true);
+    }
+  },true);
+}
+
 // X10_CODE39_START
-function x10Code39Svg(input) {
-  const patterns = {
+var X10_CODE39_PATTERNS = {
     '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw',
     '5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
     'A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn',
@@ -904,7 +1367,9 @@ function x10Code39Svg(input) {
     'U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnwnnnnn',
     'Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnwnnn',' ':'nwwnnnwnn','*':'nwnnwnwnn',
     '$':'nwnwnwnnn','/':'nwnwnnnwn','+':'nwnnnwnwn','%':'nnnwnwnwn'
-  };
+};
+function x10Code39Svg(input) {
+  const patterns = X10_CODE39_PATTERNS;
   const raw = String(input == null ? '' : input).toUpperCase();
   let normalized = '';
   for (const character of raw) {
@@ -1030,16 +1495,17 @@ function x10Snapshot() {
     totalItems:x10SafeNumber(metrics && metrics.totalItems,0),totalWeightKg:x10SafeNumber(metrics && metrics.totalWeightKg,0),
     totalCost:x10SafeNumber(metrics && metrics.totalCost,0),status:String(metrics && metrics.status || 'WITHIN_LIMIT'),items:items};
 }
-function x10RecordDispatch() {
+function x10RecordDispatch(snapshot) {
   const latest = x10StorageRead();
   if (latest.length) x10History = latest;
-  const snapshot = x10Snapshot();
-  snapshot.manifestId = x10ManifestId();
-  x10History = [snapshot].concat(x10History.filter(item => item.manifestId !== snapshot.manifestId)).slice(0,X10_HISTORY_MAX);
+  const record = x10NormalizeRecord(snapshot || x10Snapshot());
+  if (!record) return null;
+  if (x10History.some(item => item.manifestId === record.manifestId)) record.manifestId = x10ManifestId();
+  x10History = [record].concat(x10History.filter(item => item.manifestId !== record.manifestId)).slice(0,X10_HISTORY_MAX);
   x10StorageWrite();
   x10RenderHistory();
-  addJournal('Dispatch recorded · ' + snapshot.manifestId);
-  return snapshot;
+  addJournal('Dispatch recorded · ' + record.manifestId);
+  return record;
 }
 function x10TableRows(record) {
   if (!record.items.length) return '<tr><td colspan="9">No item lines were recorded.</td></tr>';
@@ -1049,11 +1515,11 @@ function x10TableRows(record) {
     '</td><td>' + money(item.lineCost) + '</td></tr>').join('');
 }
 function x10Barcode(id,hostId) { setHtml(hostId,x10Code39Svg(id)); }
-function x10RenderDispatchExtras(record) {
+function x10RenderDispatchExtras(record,statusLabel) {
   if (!record) return;
   setText('x10-dispatch-id',record.manifestId);
   x10Barcode(record.manifestId,'x10-dispatch-barcode');
-  setText('x10-dispatch-print-note','DISPATCHED · ' + record.createdAt.replace('T',' ').replace(/\.\d{3}Z$/,' UTC'));
+  setText('x10-dispatch-print-note',statusLabel === 'PRE-DISPATCH' ? 'PRE-DISPATCH · Snapshot captured when the dispatch preview opened.' : 'DISPATCHED · ' + record.createdAt.replace('T',' ').replace(/\.\d{3}Z$/,' UTC'));
   setHidden('x10-dispatch-extras',false);
 }
 function x10RenderManifest(record) {
@@ -1096,7 +1562,7 @@ function x10PrintManifest(record,statusLabel) {
     x10TableRows(record) + '</tbody></table><div class="x10-print-totals"><span>ITEMS ' + number(record.totalItems,2) +
     ' units</span><span>WEIGHT ' + number(record.totalWeightKg,3) + ' kg</span><span>COST ' + money(record.totalCost) + '</span></div>' +
     '<div class="x10-print-signoff"><b>COMPLIANCE & HANDOVER</b><p>Confirm load security, approved segregation, route and receiving location before movement.</p>' +
-    '<div class="x10-signature-row"><div class="x10-signature-cell"><span>OPERATOR</span></div><div class="x10-signature-cell"><span>SHIFT LEAD / RECEIVER</span></div><div class="x10-signature-cell"><span>TIME</span></div></div></div></article>';
+    '<div class="x10-signature-row"><div class="x10-signature-cell"><span>PICKER</span></div><div class="x10-signature-cell"><span>SAFETY SUPERVISOR</span></div><div class="x10-signature-cell"><span>DISPATCH LEAD</span></div></div></div></article>';
   setHtml('x10-print-root',html);
   setHidden('x10-print-root',false);
   requestAnimationFrame(() => window.print());
@@ -1117,7 +1583,7 @@ function x10RenderBay(code,data,capacity) {
   if (fill) {
     const pct = capacity > 0 ? Math.min(100,Math.max(0,data.kg / capacity * 100)) : (data.kg > 0 ? 100 : 0);
     fill.setAttribute('width',String(Math.round(pct * 1.05 * 10) / 10));
-    fill.classList.toggle('x10-fill-amber',pct >= 85 && pct < 100);
+    fill.classList.toggle('x10-fill-amber',pct > 85 && pct < 100);
     fill.classList.toggle('x10-fill-danger',pct >= 100);
   }
 }
@@ -1137,7 +1603,7 @@ function x10RenderDeck() {
   const leftPct = total > 0 ? left / total * 100 : 50, rightPct = total > 0 ? right / total * 100 : 50;
   setText('x10-balance-values',total > 0 ? 'L ' + x10Percent(leftPct) + ' · R ' + x10Percent(rightPct) : 'L —% · R —%');
   const balance = $('x10-balance-status'), marker = $('x10-balance-marker');
-  const imbalance = total > 0 && Math.abs(leftPct - rightPct) >= 25;
+  const imbalance = total > 10 && Math.max(leftPct,rightPct) > 65;
   if (balance) {
     balance.classList.toggle('x10-no-load',total <= 0);
     balance.classList.toggle('x10-heavy',imbalance);
@@ -1330,7 +1796,7 @@ function x10SetTourStep(index) {
   if (back) back.disabled = x10TourIndex === 0;
   if (next) next.textContent = x10TourIndex === x10TourSteps.length - 1 ? 'Finish' : 'Next';
   const target = document.querySelector(step.selector.split(',')[0].trim());
-  target?.scrollIntoView({behavior:document.body.classList.contains('reduced-motion') ? 'instant' : 'smooth',block:'center',inline:'nearest'});
+  target?.scrollIntoView({behavior:x11MotionReduced() ? 'auto' : 'smooth',block:'center',inline:'nearest'});
   x10ScheduleTourPosition();
 }
 function x10StartTour() {
@@ -1361,7 +1827,7 @@ function x10PrintCurrentDispatch() {
     if (record) x10PrintManifest(record,'DISPATCHED');
     return;
   }
-  const preview = x10Snapshot();
+  const preview = dispatchModalState === 'preview' && x11PendingDispatch ? Object.assign({},x11PendingDispatch) : x10Snapshot();
   preview.manifestId = 'PRE-' + preview.manifestId;
   preview.status = 'PRE-DISPATCH';
   x10PrintManifest(preview,'PRE-DISPATCH');
@@ -1444,5 +1910,6 @@ function x10BindFeatures() {
   },true);
   window.addEventListener('afterprint',() => setHidden('x10-print-root',true));
 }
+x11BindFeatures();
 x10BindFeatures();
 // End of Smart-Trolley X10 browser-only features.

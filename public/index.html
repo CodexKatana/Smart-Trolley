@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080D18">
-  <title>Smart-Trolley · Industries</title>
-  <link rel="stylesheet" href="/styles.css?v=10">
-  <script src="/app.js?v=10" defer></script>
+  <meta name="description" content="API-backed industrial trolley control for warehouse and factory picks, safety checks, manifests, and shift guidance.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2064%2064%22%3E%3Crect%20width=%2264%22%20height=%2264%22%20rx=%2214%22%20fill=%22%23080D18%22/%3E%3Cpath%20d=%22M14%2017h36v30H14z%22%20fill=%22none%22%20stroke=%22%2338BDF8%22%20stroke-width=%224%22/%3E%3Ccircle%20cx=%2225%22%20cy=%2232%22%20r=%225%22%20fill=%22%2310B981%22/%3E%3Ccircle%20cx=%2239%22%20cy=%2232%22%20r=%225%22%20fill=%22%2310B981%22/%3E%3C/svg%3E">
+  <title>Smart-Trolley | Industrial Pick Control OS</title>
+  <link rel="stylesheet" href="/styles.css?v=11">
+  <script src="/app.js?v=11" defer></script>
 
 </head>
 <body>
+  <a class="x11-skip-link" href="#x11-main">Skip to main content</a>
   <div class="app-frame">
     <aside id="sidebar" class="sidebar" aria-label="Main navigation">
       <a href="#command" class="brand" data-nav="command"><span class="brand-icon">ST</span><span class="brand-copy"><b>smart-trolley</b><small>INDUSTRIES OS</small></span></a>
       <div class="side-label">WORKSPACE</div>
-      <nav class="side-nav">
+      <nav class="side-nav" aria-label="Primary">
         <button class="nav-link active" data-view="command"><span class="nav-icon">⌂</span><span>Command Center</span><kbd>01</kbd></button>
         <button class="nav-link" data-view="catalog"><span class="nav-icon">▦</span><span>SKU Catalog</span><kbd>02</kbd></button>
         <button class="nav-link" data-view="floor"><span class="nav-icon">⌗</span><span>Floor & Scan Log</span><kbd>03</kbd></button>
@@ -22,7 +25,7 @@
         <button class="nav-link" data-view="sop"><span class="nav-icon">☷</span><span>Safety & SOP Manual</span><kbd>05</kbd></button>
       </nav>
       <div class="side-label settings-label">PREFERENCES</div>
-      <nav class="side-nav"><button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span><span>Limits & Settings</span><kbd>06</kbd></button></nav>
+      <nav class="side-nav" aria-label="Preferences"><button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span><span>Limits & Settings</span><kbd>06</kbd></button></nav>
       <div class="sidebar-bottom"><div class="sidebar-live"><i></i><div><b>API CONNECTED</b><small>Operations service online</small></div><span class="live-dot"></span></div><div class="sidebar-foot">SMART-TROLLEY <span>·</span> BUILD 1.0</div></div>
     </aside>
     <div id="drawerShade" class="drawer-shade"></div>
@@ -30,18 +33,24 @@
       <header class="topbar">
         <button id="sidebarToggle" class="icon-button menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false">☰</button>
         <div class="breadcrumb"><span>INDUSTRIES</span><i>/</i><b id="viewCrumb">COMMAND CENTER</b></div>
-        <div class="topbar-spacer"></div>
-        <label class="shift-field"><span>ACTIVE PICK</span><input id="shiftLabel" type="text" value="Shift A - Warehouse Pick #1" aria-label="Shift or trolley label"></label>
+                <div class="topbar-spacer"></div>
+        <div class="x11-shift-switcher">
+          <label class="shift-field"><span>ACTIVE PICK</span><input id="shiftLabel" type="text" value="Shift A - Warehouse Pick #1" aria-label="Shift or trolley label"></label>
+          <button id="x11-shift-trigger" class="x11-shift-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="x11-shift-options"><span id="x11-shift-current">Shift A - Warehouse Pick #1</span><span aria-hidden="true">⌄</span></button>
+          <div id="x11-shift-popover" class="x11-shift-popover" hidden><div id="x11-shift-options" class="x11-shift-options" role="listbox" aria-label="Shift presets"></div></div>
+        </div>
+        <button id="x11-command-trigger" class="x11-command-trigger" type="button" aria-haspopup="dialog" aria-label="Open command palette, Control K or Command K"><span class="x11-label-long">⌘K Command</span><span class="x11-label-short">⌘K</span></button>
+        <button id="x10-guided-demo" class="x10-guided-demo" type="button" aria-label="Open Guided Demo" aria-haspopup="dialog">★ <span class="x11-label-long">Guided Demo</span><span class="x11-label-short">Demo</span></button>
         <span class="connection" id="connection"><i></i> API CONNECTED</span>
-        <span class="top-clock" id="clockText">--:--</span><button id="x10-guided-demo" class="x10-guided-demo" type="button" aria-label="Open Guided Demo" aria-haspopup="dialog">★ Guided Demo</button>
+        <span class="top-clock" id="clockText">--:--</span>
       </header>
-      <main class="main-content">
+      <main id="x11-main" class="main-content">
         <div id="errorBanner" class="error-banner" role="alert" aria-live="assertive" hidden><span class="banner-icon">!</span><span id="errorMessage"></span><button id="dismissError" type="button" aria-label="Dismiss error">×</button></div>
 
         <section class="view active" id="view-command" data-title="COMMAND CENTER">
           <div class="page-heading"><div><div class="eyebrow"><i></i> OPERATIONS / TROLLEY CONTROL</div><h1>Pick with <em>precision.</em></h1><p>One clear view of the active industrial pick.</p></div><div class="heading-actions"><span class="page-stamp"><i></i> LIVE SESSION <b id="sessionDate">TODAY</b></span><button id="dispatchButton" class="button dispatch-button mutation" data-busy-label="Verifying…" type="button">Complete &amp; Dispatch Pick <span>↗</span></button></div></div>
           <section id="opticalBar" class="optical-bar" data-optical-state="ready" aria-live="polite" aria-label="Optical scan station status">
-            <div class="optical-hardware" aria-hidden="true"><svg width="160" height="44" viewBox="0 0 340 54" role="img"><defs><linearGradient id="barBody" x1="0" x2="1"><stop stop-color="#29362e"/><stop offset=".5" stop-color="#17231c"/><stop offset="1" stop-color="#303b32"/></linearGradient><radialGradient id="lensGlass"><stop stop-color="#7fbea0" stop-opacity=".8"/><stop offset=".5" stop-color="#304e41"/><stop offset="1" stop-color="#121b17"/></radialGradient></defs><rect x="2" y="4" width="336" height="46" rx="13" fill="url(#barBody)" stroke="#536256"/><path d="M21 13h298" stroke="#718073" stroke-opacity=".3"/><circle cx="112" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="112" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="112" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><circle cx="228" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="228" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="228" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><path d="M18 39h36m232 0h36" stroke="#738174" stroke-opacity=".4" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+            <div class="optical-hardware" aria-hidden="true"><svg width="160" height="44" viewBox="0 0 340 54" aria-hidden="true"><defs><linearGradient id="barBody" x1="0" x2="1"><stop stop-color="#29362e"/><stop offset=".5" stop-color="#17231c"/><stop offset="1" stop-color="#303b32"/></linearGradient><radialGradient id="lensGlass"><stop stop-color="#7fbea0" stop-opacity=".8"/><stop offset=".5" stop-color="#304e41"/><stop offset="1" stop-color="#121b17"/></radialGradient></defs><rect x="2" y="4" width="336" height="46" rx="13" fill="url(#barBody)" stroke="#536256"/><path d="M21 13h298" stroke="#718073" stroke-opacity=".3"/><circle cx="112" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="112" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="112" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><circle cx="228" cy="27" r="13" fill="#0e1511" stroke="#778477" stroke-width="1.5"/><circle cx="228" cy="27" r="9" fill="url(#lensGlass)" stroke="#9eac9c" stroke-opacity=".5"/><circle cx="228" cy="27" r="3" fill="#b9dfc9" fill-opacity=".8"/><path d="M18 39h36m232 0h36" stroke="#738174" stroke-opacity=".4" stroke-width="1.5" stroke-linecap="round"/></svg></div>
             <div class="optical-copy"><span class="optical-eyebrow">OPTICAL CAMERA BAR <i>·</i> DUAL LENS</span><b id="opticalLabel">READY / VERIFIED</b><small id="opticalDetail">Scan station clear · all picked items accounted for</small></div>
             <div class="optical-signal"><span id="opticalLed" class="optical-led"></span><b id="opticalSignal">LIVE</b></div>
           </section>
@@ -114,7 +123,7 @@
                 <div id="scanInlineMessage" class="scan-inline-message" role="status" aria-live="polite" hidden></div>
                 <div class="button-row"><button id="addButton" class="button primary mutation" data-busy-label="Adding…" type="button">＋ Scan / Add Item <span>↗</span></button><button id="quickScanButton" class="button soft mutation" data-busy-label="Scanning…" type="button">✳ Quick Scan</button><button id="unscannedButton" class="button refuse-demo mutation" data-busy-label="Waiting…" type="button">⚠ Simulate Unscanned Drop</button><button id="resetButton" class="button icon-button mutation" data-busy-label="…" type="button" aria-label="Reset trolley" title="Reset trolley">↻</button></div>
               </article>
-              <article class="panel alerts-panel" id="activeAlerts"><div class="panel-title"><span class="panel-icon amber">!</span><div><h2>Alerts & checks</h2><p id="alertSummary">Rules are checked on every update.</p></div><span id="alertCount" class="count-pill">0</span></div><div id="alertsList" class="alerts-list"><div class="empty-alert">✓ &nbsp; No active alerts. The pick is clear.</div></div></article>
+              <article class="panel alerts-panel" id="activeAlerts"><div class="panel-title"><span class="panel-icon amber">!</span><div><h2>Alerts & checks</h2><p id="alertSummary">Rules are checked on every update.</p></div><span id="alertCount" class="count-pill">0</span></div><div id="alertsList" class="alerts-list" role="status" aria-live="polite"><div class="empty-alert">✓ &nbsp; No active alerts. The pick is clear.</div></div></article>
             </div>
             <article class="panel items-panel"><div class="panel-title items-title"><span class="panel-icon">☷</span><div><h2>Active scanned items</h2><p id="tableSubtitle">Your active pick list.</p></div><span id="lineCount" class="micro-label">0 LINES</span></div><div class="table-wrap"><table><thead><tr><th>ITEM</th><th>QTY</th><th>WEIGHT</th><th>COST</th><th><span class="sr-only">ACTION</span></th></tr></thead><tbody id="itemsBody"><tr><td colspan="5" class="empty-row">Nothing on the trolley yet. Add your first item above.</td></tr></tbody></table></div><footer class="table-foot">Totals verified by operations API <b id="tableTotal">—</b></footer></article>
           </div>
@@ -122,8 +131,9 @@
 
         <section class="view" id="view-catalog" data-title="SKU CATALOG"><div class="page-heading"><div><div class="eyebrow"><i></i> INVENTORY / PRODUCT REFERENCE</div><h1>SKU <em>Catalog.</em></h1><p>Search the industrial catalog and add a part directly to your trolley.</p></div><span class="catalog-total" id="catalogHeadingCount">— PRODUCTS</span></div><div class="catalog-toolbar"><label class="search-box"><span>⌕</span><input id="catalogSearch" type="search" placeholder="Search name, SKU, category or hazard class…"></label><div id="categoryFilters" class="filter-pills" aria-label="Filter by category"></div></div><div id="catalogGrid" class="catalog-grid"></div></section>
 
-        <section class="view" id="view-floor" data-title="FLOOR & SCAN LOG"><div class="page-heading"><div><div class="eyebrow"><i></i> WAREHOUSE / LIVE FLOOR</div><h1>Floor <em>& scan log.</em></h1><p>Zone activity follows the items currently on this trolley.</p></div><span class="page-stamp"><i></i> LIVE ZONE MAP</span></div><div class="floor-grid"><article class="panel floor-panel"><div class="panel-title"><span class="panel-icon">⌗</span><div><h2>Warehouse zones</h2><p>Active zones are highlighted from the pick list.</p></div><span class="micro-label">4 ZONES</span></div><div class="floor-map"><svg viewBox="0 0 720 390" role="img" aria-labelledby="floorTitle floorDesc"><title id="floorTitle">Four-zone warehouse schematic</title><desc id="floorDesc">A simple map of Mechanical, Electrical, Chemical and Packaging and Safety storage zones.</desc><path class="map-route" d="M80 195h560M360 55v280"/><g class="zone" data-zone="Mechanical"><rect x="28" y="28" width="320" height="150" rx="12"/><text x="52" y="68" class="zone-index">ZONE A</text><text x="52" y="105" class="zone-name">Mechanical</text><text x="52" y="137" class="zone-sub">BEARINGS · SEALS · DRIVE</text><circle cx="305" cy="58" r="7" class="zone-dot"/></g><g class="zone" data-zone="Electrical"><rect x="372" y="28" width="320" height="150" rx="12"/><text x="396" y="68" class="zone-index">ZONE B</text><text x="396" y="105" class="zone-name">Electrical</text><text x="396" y="137" class="zone-sub">MOTORS · SENSORS · CABLE</text><circle cx="649" cy="58" r="7" class="zone-dot"/></g><g class="zone" data-zone="Chemical/Hazmat"><rect x="28" y="212" width="320" height="150" rx="12"/><text x="52" y="252" class="zone-index">ZONE C</text><text x="52" y="289" class="zone-name">Chemical / Hazmat</text><text x="52" y="321" class="zone-sub">CONTROLLED MATERIALS</text><circle cx="305" cy="242" r="7" class="zone-dot"/></g><g class="zone" data-zone="Packaging"><rect x="372" y="212" width="320" height="150" rx="12"/><text x="396" y="252" class="zone-index">ZONE D</text><text x="396" y="289" class="zone-name">Packaging &amp; Safety</text><text x="396" y="321" class="zone-sub">PACKAGING · PPE</text><circle cx="649" cy="242" r="7" class="zone-dot"/></g></svg></div><div class="map-legend"><span><i class="legend-active"></i> ACTIVE PICK ZONE</span><span><i></i> NO PICK ITEMS</span></div></article><article class="panel journal-panel"><div class="panel-title"><span class="panel-icon">↯</span><div><h2>Scan & action journal</h2><p>Chronological activity for this session.</p></div><span id="journalCount" class="count-pill">0</span></div><div id="journalList" class="journal-list"><div class="journal-empty">No actions yet. Scan or add an item to begin.</div></div></article></div>
+        <section class="view" id="view-floor" data-title="FLOOR & SCAN LOG"><div class="page-heading"><div><div class="eyebrow"><i></i> WAREHOUSE / LIVE FLOOR</div><h1>Floor <em>& scan log.</em></h1><p>Zone activity follows the items currently on this trolley.</p></div><div class="x11-floor-heading-actions"><span class="page-stamp"><i></i> LIVE ZONE MAP</span><button id="x11-export-audit" class="x11-export-button" type="button" aria-label="Export Audit CSV">⬇ Export Audit CSV</button></div></div><div class="floor-grid"><article class="panel floor-panel"><div class="panel-title"><span class="panel-icon">⌗</span><div><h2>Warehouse zones</h2><p>Active zones are highlighted from the pick list.</p></div><span class="micro-label">4 ZONES</span></div><div class="floor-map"><svg viewBox="0 0 720 390" role="img" aria-labelledby="floorTitle floorDesc"><title id="floorTitle">Four-zone warehouse schematic</title><desc id="floorDesc">A simple map of Mechanical, Electrical, Chemical and Packaging and Safety storage zones.</desc><path class="map-route" d="M80 195h560M360 55v280"/><g class="zone" data-zone="Mechanical"><rect x="28" y="28" width="320" height="150" rx="12"/><text x="52" y="68" class="zone-index">ZONE A</text><text x="52" y="105" class="zone-name">Mechanical</text><text x="52" y="137" class="zone-sub">BEARINGS · SEALS · DRIVE</text><circle cx="305" cy="58" r="7" class="zone-dot"/></g><g class="zone" data-zone="Electrical"><rect x="372" y="28" width="320" height="150" rx="12"/><text x="396" y="68" class="zone-index">ZONE B</text><text x="396" y="105" class="zone-name">Electrical</text><text x="396" y="137" class="zone-sub">MOTORS · SENSORS · CABLE</text><circle cx="649" cy="58" r="7" class="zone-dot"/></g><g class="zone" data-zone="Chemical/Hazmat"><rect x="28" y="212" width="320" height="150" rx="12"/><text x="52" y="252" class="zone-index">ZONE C</text><text x="52" y="289" class="zone-name">Chemical / Hazmat</text><text x="52" y="321" class="zone-sub">CONTROLLED MATERIALS</text><circle cx="305" cy="242" r="7" class="zone-dot"/></g><g class="zone" data-zone="Packaging"><rect x="372" y="212" width="320" height="150" rx="12"/><text x="396" y="252" class="zone-index">ZONE D</text><text x="396" y="289" class="zone-name">Packaging &amp; Safety</text><text x="396" y="321" class="zone-sub">PACKAGING · PPE</text><circle cx="649" cy="242" r="7" class="zone-dot"/></g></svg></div><div class="map-legend"><span><i class="legend-active"></i> ACTIVE PICK ZONE</span><span><i></i> NO PICK ITEMS</span></div></article><article class="panel journal-panel"><div class="panel-title"><span class="panel-icon">↯</span><div><h2>Scan & action journal</h2><p>Chronological activity for this session.</p></div><span id="journalCount" class="count-pill">0</span></div><div id="journalList" class="journal-list"><div class="journal-empty">No actions yet. Scan or add an item to begin.</div></div></article></div>
 
+          <div class="x11-floor-export-mobile"><button class="x11-export-button" type="button" data-x11-export="true">⬇ Export Audit CSV</button></div>
           <section id="x10-analytics" class="x10-analytics" aria-label="Live trolley analytics" hidden>
             <article id="x10-donut" class="x10-card x10-analytics-card" aria-labelledby="x10-donut-title">
               <header class="x10-card-head"><div><span class="x10-eyebrow">LIVE MIX / SERVER STATE</span><h2 id="x10-donut-title">Category Weight &amp; Spend</h2></div><div class="x10-segmented" role="group" aria-label="Choose donut metric"><button id="x10-metric-weight" class="x10-toggle x10-active" type="button" data-x10-metric="weight" aria-pressed="true">Weight (kg)</button><button id="x10-metric-cost" class="x10-toggle" type="button" data-x10-metric="cost" aria-pressed="false">Cost ($)</button></div></header>
@@ -330,6 +340,15 @@
     </div>
   </section>
   <section id="x10-print-root" class="x10-print-root" aria-label="Printable dispatch manifest" hidden></section>
+  <dialog id="x11-command-palette" class="x11-palette" aria-labelledby="x11-palette-title" aria-describedby="x11-palette-help">
+    <div class="x11-palette-panel">
+      <header class="x11-palette-head"><div><span class="x11-palette-eyebrow">SMART-TROLLEY / COMMAND</span><h2 id="x11-palette-title">Find an action or SKU</h2></div><button id="x11-palette-close" class="x11-palette-close" type="button" aria-label="Close command palette">×</button></header>
+      <label class="x11-palette-search-wrap"><span aria-hidden="true">⌕</span><input id="x11-palette-search" type="search" autocomplete="off" placeholder="Search commands, shifts, or SKUs…" aria-label="Search commands and catalog" aria-controls="x11-palette-list"></label>
+      <div id="x11-palette-list" class="x11-palette-list" role="listbox" aria-label="Command palette results"></div>
+      <p id="x11-palette-empty" class="x11-palette-empty" hidden>No matching commands or SKUs.</p>
+      <p id="x11-palette-help" class="x11-palette-help">↑ ↓ Move · Enter Run · Esc Close</p>
+    </div>
+  </dialog>
 </body>
 </html>
 
