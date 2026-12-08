@@ -1,5 +1,10 @@
 'use strict';
 
+/** @typedef {{ sku: string, quantity: number }} TrolleyItem */
+/** @typedef {{ maxWeightKg: number, maxBudget: number, contextNote: string, items: TrolleyItem[] }} TrolleyState */
+/** @typedef {{ totalItems: number, totalWeightKg: number, weightUtilizationPct: number, remainingWeightKg: number, totalCost: number, budgetUtilizationPct: number, remainingBudget: number, status: 'WITHIN_LIMIT'|'NEAR_LIMIT'|'LIMIT_EXCEEDED' }} TrolleyMetrics */
+/** @typedef {{ code: string, severity: 'error'|'warning', message: string }} TrolleyAlert */
+
 const CATALOG = Object.freeze([
   { sku: 'BRG-6205', name: 'Sealed Deep Groove Ball Bearing 6205', category: 'Mechanical', unitWeightKg: 0.36, unitCost: 18.5, hazardClass: 'None' },
   { sku: 'MTR-075', name: '0.75 kW Three-Phase Induction Motor', category: 'Electrical', unitWeightKg: 12.4, unitCost: 289, hazardClass: 'None' },
@@ -13,8 +18,20 @@ const CATALOG = Object.freeze([
   { sku: 'SNS-PROX', name: 'Inductive Proximity Sensor M12, PNP', category: 'Electrical', unitWeightKg: 0.09, unitCost: 36.5, hazardClass: 'None' }
 ]);
 const bySku = new Map(CATALOG.map(item => [item.sku, item]));
+/**
+ * Check for an ordinary non-array object.
+ * @param {unknown} value Candidate value.
+ * @returns {boolean} Whether the value can be treated as a state record.
+ */
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Validate a stateless trolley request and calculate catalog-derived totals and alerts.
+ * The input is read only; returned item lines are normalized to SKU and quantity.
+ * @param {unknown} input Candidate trolley state.
+ * @returns {{ok:false,error:string}|{ok:true,metrics:TrolleyMetrics,alerts:TrolleyAlert[],items:TrolleyItem[]}}
+ * @throws {never} Validation failures are returned in the result.
+ */
 function validateAndCalculate(input) {
   if (!isObject(input)) return { ok: false, error: 'Request must be a JSON object.' };
   for (const field of ['maxWeightKg', 'maxBudget', 'contextNote', 'items']) {
@@ -66,6 +83,12 @@ function validateAndCalculate(input) {
   }
   return { ok: true, metrics: { totalItems, totalWeightKg, weightUtilizationPct, remainingWeightKg, totalCost, budgetUtilizationPct, remainingBudget, status }, alerts, items: normalized };
 }
+/**
+ * Round a finite calculation to the requested decimal precision.
+ * @param {number} value Number to round.
+ * @param {number} digits Decimal places.
+ * @returns {number} Rounded value.
+ */
 function round(value, digits) { const scale = 10 ** digits; return Math.round((value + Number.EPSILON) * scale) / scale; }
 
 module.exports = { CATALOG, validateAndCalculate };

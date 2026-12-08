@@ -1,6 +1,182 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
+const X12_PING_INTERVAL_MS = 6000;
+const X12_CLOCK_INTERVAL_MS = 30000;
+const X12_MAX_STORAGE_BYTES = 1_000_000;
+const X12_MAX_HISTORY_ITEMS = 100;
+const X12_MAX_STORED_TEXT = 240;
+const x12TimeoutHandles = new Set();
+const x12IntervalHandles = new Set();
+const x12FrameHandles = new Set();
+const x12ObjectUrls = new Set();
+const x12GlobalListenerSpecs = [];
+let x12GlobalListenersBound = true;
+let x12CriticalAlertSignature = '';
+let cameraRequestToken = 0;
+let cameraReturnFocus = null;
+let manifestReturnFocus = null;
+let x11ActiveExportButton = null;
+let x11ActiveExportHtml = '';
+
+/** Track a one-shot timer so reset and pagehide can release it. */
+function x12SetTimeout(callback, delay, ...args) {
+  let handle;
+  handle = window.setTimeout(() => {
+    x12TimeoutHandles.delete(handle);
+    callback(...args);
+  }, delay);
+  x12TimeoutHandles.add(handle);
+  return handle;
+}
+function x12ClearTimeout(handle) {
+  if (handle == null) return;
+  window.clearTimeout(handle);
+  x12TimeoutHandles.delete(handle);
+}
+function x12SetInterval(callback, delay, ...args) {
+  const handle = window.setInterval(callback, delay, ...args);
+  x12IntervalHandles.add(handle);
+  return handle;
+}
+function x12ClearInterval(handle) {
+  if (handle == null) return;
+  window.clearInterval(handle);
+  x12IntervalHandles.delete(handle);
+}
+function x12RequestAnimationFrame(callback) {
+  let handle;
+  handle = window.requestAnimationFrame(time => {
+    x12FrameHandles.delete(handle);
+    callback(time);
+  });
+  x12FrameHandles.add(handle);
+  return handle;
+}
+function x12CancelAnimationFrame(handle) {
+  if (handle == null) return;
+  window.cancelAnimationFrame(handle);
+  x12FrameHandles.delete(handle);
+}
+function x12CreateObjectURL(blob) {
+  const url = URL.createObjectURL(blob);
+  x12ObjectUrls.add(url);
+  return url;
+}
+function x12RevokeObjectURL(url) {
+  if (!url || !x12ObjectUrls.has(url)) return;
+  URL.revokeObjectURL(url);
+  x12ObjectUrls.delete(url);
+}
+function x12AddGlobalListener(target, type, listener, options) {
+  const spec = { target, type, listener, options };
+  x12GlobalListenerSpecs.push(spec);
+  if (x12GlobalListenersBound) target.addEventListener(type, listener, options);
+  return spec;
+}
+function x12RemoveGlobalListeners() {
+  if (!x12GlobalListenersBound) return;
+  for (const spec of x12GlobalListenerSpecs) spec.target.removeEventListener(spec.type, spec.listener, spec.options);
+  x12GlobalListenersBound = false;
+}
+function x12RestoreGlobalListeners() {
+  if (x12GlobalListenersBound) return;
+  for (const spec of x12GlobalListenerSpecs) spec.target.addEventListener(spec.type, spec.listener, spec.options);
+  x12GlobalListenersBound = true;
+}
+function x12TrapFocus(event, container) {
+  if (event.key !== 'Tab' || !container) return;
+  const selector = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  const focusable = [...container.querySelectorAll(selector)].filter(element =>
+    !element.hidden && element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0);
+  if (!focusable.length) {
+    event.preventDefault();
+    container.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === container)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !container.contains(document.activeElement))) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+function x12CloseTopLayer() {
+  const palette = $('x11-command-palette');
+  const manifest = $('manifestDialog');
+  const viewer = $('x10-manifest-view');
+  const camera = $('liveCamDrawer');
+  const tour = $('x10-tour');
+  if (palette?.open) { x11ClosePalette(true); return true; }
+  if (manifest?.open) { manifest.close(); return true; }
+  if (viewer && !viewer.hidden) { x10CloseManifest(); return true; }
+  if (camera && !camera.hidden) { closeLiveCam(); return true; }
+  if (tour && !tour.hidden) { x10CloseTour(); return true; }
+  if (x11ShiftMenuOpen) { x11CloseShiftMenu(true); return true; }
+  return false;
+}
+function x12ClearTrackedTimers() {
+  for (const handle of x12TimeoutHandles) window.clearTimeout(handle);
+  for (const handle of x12IntervalHandles) window.clearInterval(handle);
+  for (const handle of x12FrameHandles) window.cancelAnimationFrame(handle);
+  x12TimeoutHandles.clear();
+  x12IntervalHandles.clear();
+  x12FrameHandles.clear();
+  toastTimer = healthTimer = clockTimer = shiftTimer = laserTimer = null;
+  x11ResetConfirmTimer = x11ExportRestoreTimer = x10ClearTimer = null;
+  x10TourRaf = 0;
+  x11ResetConfirmUntil = 0;
+  const clearHistoryButton = $('x10-history-clear');
+  if (clearHistoryButton) {
+    clearHistoryButton.dataset.x10ClearState = '';
+    clearHistoryButton.textContent = 'Clear History';
+  }
+  if (x11ActiveExportButton) {
+    x11ActiveExportButton.innerHTML = x11ActiveExportHtml;
+    x11ActiveExportButton.disabled = false;
+    x11ActiveExportButton.removeAttribute('aria-busy');
+  }
+  x11ActiveExportButton = null;
+  x11ActiveExportHtml = '';
+  x11ExportPending = false;
+  if (x11PaletteOpen) x11RenderPalette();
+}
+function x12RevokeAllObjectUrls() {
+  for (const url of x12ObjectUrls) URL.revokeObjectURL(url);
+  x12ObjectUrls.clear();
+}
+function x12ClearTransientWork(restartPeriodic = true) {
+  if (shiftRunning) stopLiveShift('');
+  closeLiveCam(false);
+  x10RemoveTourListeners();
+  setHidden('x10-tour', true);
+  setHidden('x10-tour-ring', true);
+  x12ClearTrackedTimers();
+  x12RevokeAllObjectUrls();
+  if (restartPeriodic && !document.hidden) x12StartPeriodicTimers();
+}
+function x12PagehideCleanup() {
+  x12ClearTransientWork(false);
+  if (audioContext) {
+    audioContext.close().catch(() => {});
+    audioContext = null;
+  }
+  x12RemoveGlobalListeners();
+}
+function x12StartPeriodicTimers() {
+  if (!clockTimer) {
+    updateClock();
+    clockTimer = x12SetInterval(updateClock, X12_CLOCK_INTERVAL_MS);
+  }
+  if (!document.hidden && !healthTimer) {
+    void pollApiHealth();
+    healthTimer = x12SetInterval(pollApiHealth, X12_PING_INTERVAL_MS);
+  }
+}
+
 const DEFAULTS = { maxWeightKg: 100, maxBudget: 1000, contextNote: '', items: [] };
 const state = { ...DEFAULTS, items: [] };
 let catalog = [];
@@ -21,7 +197,6 @@ let shiftRunning = false;
 let shiftTimer = null;
 let shiftRunToken = 0;
 let cameraStream = null;
-let cameraSimulator = false;
 let cameraScanIndex = 0;
 let beepEnabled = true;
 let audioContext = null;
@@ -34,7 +209,11 @@ const x11JournalLog = [];
 const categories = ['All', 'Mechanical', 'Electrical', 'Chemical/Hazmat', 'Packaging', 'Safety'];
 const money = value => `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const number = (value, digits = 2) => Number(value).toLocaleString('en-US', { maximumFractionDigits: digits });
-const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+// X12_ESCAPE_START
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+// X12_ESCAPE_END
 
 function setText(id, value) { const element = $(id); if (element) element.textContent = value; }
 function setHtml(id, value) { const element = $(id); if (element) element.innerHTML = value; }
@@ -69,8 +248,8 @@ function showToast(message) {
   if (!toast) return;
   toast.textContent = message;
   toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  x12ClearTimeout(toastTimer);
+  toastTimer = x12SetTimeout(() => toast.classList.remove('show'), 2200);
 }
 function showInlineMessage(message = '') {
   const element = $('scanInlineMessage');
@@ -104,6 +283,7 @@ function playTone(kind = 'scan') {
     gain.gain.exponentialRampToValueAtTime(.0001, now + (kind === 'alert' ? .19 : .11));
     oscillator.connect(gain);
     gain.connect(audioContext.destination);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
     oscillator.start(now);
     oscillator.stop(now + (kind === 'alert' ? .2 : .12));
   } catch (_) { /* Audio is optional; scanning remains available without it. */ }
@@ -114,8 +294,8 @@ function triggerLaserSweep() {
   bar.classList.remove('scanning');
   void bar.offsetWidth;
   bar.classList.add('scanning');
-  clearTimeout(laserTimer);
-  laserTimer = setTimeout(() => bar.classList.remove('scanning'), 950);
+  x12ClearTimeout(laserTimer);
+  laserTimer = x12SetTimeout(() => bar.classList.remove('scanning'), 950);
 }
 function currentState() {
   return { maxWeightKg: state.maxWeightKg, maxBudget: state.maxBudget, contextNote: state.contextNote, items: state.items.map(item => ({ ...item })) };
@@ -161,6 +341,7 @@ async function evaluate(action, extra = {}, journalMessage = '') {
     x10EvaluationSequence += 1;
     setHidden('dispatchBlock', true);
     if (action === 'reset') {
+      x12ClearTransientWork();
       unscannedDrop = false;
       setHidden('refusalBanner', true);
     }
@@ -186,6 +367,9 @@ function setProgress(id, percentage) {
   if (!bar) return;
   bar.style.width = `${Math.max(0, Math.min(100, percentage))}%`;
   bar.className = percentage > 100 ? 'danger' : percentage >= 80 ? 'warn' : '';
+  const progress = $(id === 'weightProgress' ? 'weightProgressTrack' : 'budgetProgressTrack');
+  progress?.setAttribute('aria-valuenow', String(Math.round(Math.max(0, Math.min(100, percentage)))));
+  progress?.setAttribute('aria-valuetext', number(Math.max(0, percentage), 1) + '% utilized');
 }
 function renderMetrics() {
   if (!metrics) return;
@@ -208,6 +392,14 @@ function renderMetrics() {
   }
   setText('statusCaption', metrics.status === 'LIMIT_EXCEEDED' ? 'One or more configured limits exceeded.' : metrics.status === 'NEAR_LIMIT' ? 'Approaching a configured operating limit.' : 'Within configured operating limits.');
   setText('alertCount', alerts.length);
+  const criticalCodes = alerts.filter(alert => alert.code === 'INCOMPATIBLE_ITEMS' || alert.severity === 'error').map(alert => alert.code);
+  if (metrics.status === 'LIMIT_EXCEEDED' && !criticalCodes.includes('LIMIT_EXCEEDED')) criticalCodes.push('LIMIT_EXCEEDED');
+  if (unscannedDrop) criticalCodes.push('UNSCANNED_DROP');
+  const nextCriticalSignature = [...new Set(criticalCodes)].sort().join('|');
+  if (nextCriticalSignature !== x12CriticalAlertSignature) {
+    x12CriticalAlertSignature = nextCriticalSignature;
+    setText('x12-live-alert', nextCriticalSignature ? 'Critical pick checks: ' + nextCriticalSignature.replace(/\|/g, ', ') + '.' : 'Critical pick checks cleared.');
+  }
   const activeAlertCount = alerts.length + (unscannedDrop ? 1 : 0);
   setText('quickbarAlertCount', activeAlertCount);
   const quickbarAlerts = $('quickbarAlerts');
@@ -295,13 +487,14 @@ function addJournal(message) {
   x11JournalLog.push({ timestampIso: now.toISOString(), action: x11JournalAction(message), details: String(message), level: /failed|error|blocked/i.test(message) ? 'error' : /unscanned|refused|hazmat/i.test(message) ? 'warning' : '' });
   if (x11JournalLog.length > 500) x11JournalLog.shift();
   renderJournal();
+  setText('x12-live-status', String(message));
 }
 function showView(name) {
   const active = $(`view-${name}`);
   if (!active) return;
   activeView = name;
   document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === active.id));
-  document.querySelectorAll('.nav-link').forEach(button => { button.classList.toggle('active', button.dataset.view === name); button.setAttribute('aria-current', button.dataset.view === name ? 'page' : 'false'); });
+  document.querySelectorAll('.nav-link').forEach(button => { const selected = button.dataset.view === name; button.classList.toggle('active', selected); if (selected) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); });
   setText('viewCrumb', active.dataset.title || 'Operations');
   closeDrawer();
   window.scrollTo({ top: 0, behavior: x11MotionReduced() ? 'auto' : 'smooth' });
@@ -361,7 +554,7 @@ function setLiveShiftButton(running) {
 function stopLiveShift(message = 'Live Shift stopped.') {
   if (!shiftRunning) return;
   shiftRunToken += 1;
-  clearTimeout(shiftTimer);
+  x12ClearTimeout(shiftTimer);
   shiftTimer = null;
   shiftRunning = false;
   setLiveShiftButton(false);
@@ -394,7 +587,7 @@ function runLiveShift() {
         addJournal('Live Shift simulation completed');
         return;
       }
-      shiftTimer = setTimeout(next, 1200);
+      shiftTimer = x12SetTimeout(next, 1200);
     } catch (error) {
       showError(error.message);
       stopLiveShift('Live Shift stopped after an API error.');
@@ -404,24 +597,29 @@ function runLiveShift() {
 }
 async function openLiveCam() {
   const drawer = $('liveCamDrawer'), shade = $('liveCamShade'), button = $('liveCamButton');
-  if (!drawer || !shade) return;
+  if (!drawer || !shade || !drawer.hidden) return;
+  const requestToken = ++cameraRequestToken;
+  cameraReturnFocus = button;
   setHidden('liveCamDrawer', false);
   setHidden('liveCamShade', false);
   button?.setAttribute('aria-expanded', 'true');
+  $('closeLiveCamButton')?.focus();
   setText('liveCamStatus', 'Requesting camera access…');
   addJournal('Live Cam opened');
   const video = $('liveCamVideo');
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access is unavailable in this browser context.');
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    if (!drawer || drawer.hidden) { cameraStream.getTracks().forEach(track => track.stop()); cameraStream = null; return; }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    if (requestToken !== cameraRequestToken || drawer.hidden) { stream.getTracks().forEach(track => track.stop()); return; }
+    cameraStream = stream;
     if (video) { video.srcObject = cameraStream; video.hidden = false; }
     setHidden('liveCamSimulator', true);
     setText('liveCamMode', 'Live camera');
     setText('liveCamStatus', 'Camera connected. Use Scan Detected Part to verify the next catalog item.');
-    cameraSimulator = false;
   } catch (error) {
-    cameraSimulator = true;
+    if (requestToken !== cameraRequestToken || drawer.hidden) return;
+    cameraStream?.getTracks().forEach(track => track.stop());
+    cameraStream = null;
     if (video) { video.srcObject = null; video.hidden = true; }
     setHidden('liveCamSimulator', false);
     setText('liveCamMode', 'Simulator mode');
@@ -429,7 +627,9 @@ async function openLiveCam() {
   }
   $('closeLiveCamButton')?.focus();
 }
-function closeLiveCam() {
+function closeLiveCam(returnFocus = true) {
+  const wasOpen = !$('liveCamDrawer')?.hidden;
+  cameraRequestToken += 1;
   cameraStream?.getTracks().forEach(track => track.stop());
   cameraStream = null;
   const video = $('liveCamVideo');
@@ -437,7 +637,9 @@ function closeLiveCam() {
   setHidden('liveCamDrawer', true);
   setHidden('liveCamShade', true);
   $('liveCamButton')?.setAttribute('aria-expanded', 'false');
-  if (cameraSimulator) setText('liveCamStatus', 'Camera is ready for a scan.');
+  if (wasOpen && returnFocus && cameraReturnFocus?.isConnected) cameraReturnFocus.focus();
+  cameraReturnFocus = null;
+  setText('liveCamStatus', 'Camera is ready for a scan.');
 }
 async function scanDetectedPart() {
   if (mutationPending || shiftRunning || !catalog.length) return;
@@ -476,7 +678,7 @@ async function generatePickSlip() {
       if (product) lines.push(`${line.sku} | ${product.name} | ${line.quantity} unit(s) | ${number(product.unitWeightKg * line.quantity, 3)} kg | ${money(product.unitCost * line.quantity)}`);
     });
     const blob = new Blob([`${lines.join('\n')}\n`], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    const url = x12CreateObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = `smart-trolley-pick-slip-${stamp.toISOString().slice(0, 10)}.txt`;
@@ -484,7 +686,7 @@ async function generatePickSlip() {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    x12SetTimeout(() => x12RevokeObjectURL(url), 0);
     showToast('Pick Slip downloaded.');
   } catch (error) { showError(error.message); }
 }
@@ -572,8 +774,8 @@ async function pollApiHealth() {
 }
 
 // Static controls use null-safe bindings; dynamic rows and cards use delegated handlers.
-document.addEventListener('pointerdown', event => { if (event.target instanceof Element && event.target.closest('button')) primeAudio(); }, true);
-document.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof Element && event.target.closest('button, input')) primeAudio(); }, true);
+x12AddGlobalListener(document, 'pointerdown', event => { if (event.target instanceof Element && event.target.closest('button')) primeAudio(); }, true);
+x12AddGlobalListener(document, 'keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && event.target instanceof Element && event.target.closest('button, input')) primeAudio(); }, true);
 delegate('sidebar', 'click', '.nav-link', (_event, button) => showView(button.dataset.view));
 onSelector('.brand', 'click', event => { event.preventDefault(); showView('command'); });
 delegate('itemsBody', 'click', '.mutation[data-item-action]', async (_event, button) => {
@@ -620,7 +822,7 @@ delegate('view-advisor', 'click', '[data-guidance]', async (_event, button) => {
   showToast('Guidance focus added. Generating recommendation…');
   await generateAdvice();
 });
-document.addEventListener('toggle', event => {
+x12AddGlobalListener(document, 'toggle', event => {
   const details = event.target;
   if (!(details instanceof HTMLDetailsElement) || !details.matches('.sop-item')) return;
   const indicator = details.querySelector('summary>i');
@@ -629,7 +831,7 @@ document.addEventListener('toggle', event => {
   if (summary) summary.setAttribute('aria-expanded', String(details.open));
 }, true);
 
-window.addEventListener('resize', () => {
+x12AddGlobalListener(window, 'resize', () => {
   if (window.matchMedia('(max-width: 1080px)').matches) {
     $('sidebar')?.classList.remove('collapsed');
     document.body.classList.remove('sidebar-collapsed');
@@ -652,7 +854,7 @@ on('sidebarToggle', 'click', () => {
   }
 });
 on('drawerShade', 'click', closeDrawer);
-document.addEventListener('keydown', event => { if (event.key === 'Escape') { closeDrawer(); closeLiveCam(); } });
+x12AddGlobalListener(document, 'keydown', event => { if (event.key === 'Escape' && !x12CloseTopLayer()) closeDrawer(); });
 on('skuSelect', 'change', () => { setValue('manualSku', ''); renderProductPreview(); });
 on('manualSku', 'input', () => { renderProductPreview(); showInlineMessage(''); });
 on('quantity', 'input', () => showInlineMessage(''));
@@ -681,6 +883,9 @@ on('quickScanButton', 'click', runQuickScan);
 on('quickbarScan', 'click', runQuickScan);
 on('runLiveShiftButton', 'click', runLiveShift);
 on('liveCamButton', 'click', openLiveCam);
+on('liveCamDrawer', 'keydown', event => x12TrapFocus(event, $('liveCamDrawer')));
+on('manifestDialog', 'keydown', event => x12TrapFocus(event, $('manifestDialog')));
+onSelector('.skip-link', 'click', () => $('main-content')?.focus());
 on('closeLiveCamButton', 'click', closeLiveCam);
 on('liveCamShade', 'click', closeLiveCam);
 on('scanDetectedPartButton', 'click', scanDetectedPart);
@@ -699,6 +904,7 @@ on('unscannedButton', 'click', () => {
   setHidden('refusalBanner', false);
   setHidden('dispatchBlock', true);
   addJournal('Unscanned item refused');
+  renderMetrics();
   renderMetrics();
   playTone('alert');
   showToast('Optical camera bar refused an unscanned item.');
@@ -744,7 +950,10 @@ on('dispatchButton', 'click', async () => {
     setHidden('cancelDispatchButton',false);
     setHidden('confirmDispatchButton',false);
     setHidden('freshPickButton',true);
-    $('manifestDialog')?.showModal();
+    manifestReturnFocus = $('dispatchButton');
+    const manifestDialog = $('manifestDialog');
+    manifestDialog?.showModal();
+    manifestDialog?.querySelector('.modal-close')?.focus();
     addJournal('Dispatch manifest preview opened');
   } catch (error) { showError(error.message); }
 });
@@ -787,6 +996,8 @@ on('manifestDialog', 'close', () => {
   }
   dispatchModalState = 'closed';
   x11PendingDispatch = null;
+  if (manifestReturnFocus?.isConnected) manifestReturnFocus.focus();
+  manifestReturnFocus = null;
 });
 on('freshPickButton', 'click', async () => {
   if (mutationPending) return;
@@ -824,6 +1035,7 @@ on('settingsForm', 'submit', async event => {
     contextNote: $('settingsContext')?.value ?? ''
   };
   const shiftLabel = ($('settingsShift')?.value || '').trim();
+  setConfigValidation('');
   try {
     const result = await evaluate('updateConfig', { config, shiftLabel }, 'Applied limits and shift context');
     if (result) {
@@ -834,8 +1046,9 @@ on('settingsForm', 'submit', async event => {
       renderJournal();
       showToast('Limits and context applied.');
     }
-  } catch (error) { showError(error.message); }
+  } catch (error) { setConfigValidation(error.message); showError(error.message); }
 });
+for (const id of ['settingsWeight', 'settingsBudget', 'settingsShift', 'settingsContext']) on(id, 'input', () => setConfigValidation(''));
 on('shiftLabel', 'input', () => { setValue('settingsShift', $('shiftLabel')?.value || ''); renderItems(); renderJournal(); });
 on('settingsShift', 'input', () => { setValue('shiftLabel', $('settingsShift')?.value || ''); renderItems(); renderJournal(); });
 on('settingsContext', 'input', () => {
@@ -850,7 +1063,7 @@ on('advisorGenerate', 'click', generateAdvice);
 on('advisorRefresh', 'click', generateAdvice);
 on('quickbarAlerts', 'click', () => {
   showView('command');
-  requestAnimationFrame(() => $('activeAlerts')?.scrollIntoView({ behavior: x11MotionReduced() ? 'auto' : 'smooth', block: 'center' }));
+  x12RequestAnimationFrame(() => $('activeAlerts')?.scrollIntoView({ behavior: x11MotionReduced() ? 'auto' : 'smooth', block: 'center' }));
 });
 on('catalogSearch', 'input', renderCatalog);
 on('dismissError', 'click', clearError);
@@ -865,7 +1078,7 @@ on('reducedMotion', 'change', event => {
 });
 reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
 applyReducedMotion(Boolean(reducedMotionQuery?.matches));
-reducedMotionQuery?.addEventListener?.('change', event => { if (!reducedMotionUserChoice) applyReducedMotion(event.matches); });
+if (reducedMotionQuery?.addEventListener) x12AddGlobalListener(reducedMotionQuery, 'change', event => { if (!reducedMotionUserChoice) applyReducedMotion(event.matches); });
 function syncSopStates() {
   document.querySelectorAll('.sop-item').forEach(details => {
     const summary = details.querySelector('summary');
@@ -876,8 +1089,7 @@ function syncSopStates() {
 }
 
 async function start() {
-  updateClock();
-  clockTimer = setInterval(updateClock, 30000);
+  x12StartPeriodicTimers();
   syncSopStates();
   showView(activeView);
   try {
@@ -891,16 +1103,15 @@ async function start() {
     showError(`Could not connect to the Smart-Trolley API: ${error.message}`);
     setText('catalogCount', 'CATALOG UNAVAILABLE');
   }
-  pollApiHealth();
-  healthTimer = setInterval(pollApiHealth, 6000);
+  if (!document.hidden && !healthTimer) { void pollApiHealth(); healthTimer = x12SetInterval(pollApiHealth, X12_PING_INTERVAL_MS); }
 }
-window.addEventListener('beforeunload', () => {
-  clearInterval(clockTimer);
-  clearInterval(healthTimer);
-  clearTimeout(shiftTimer);
-  clearTimeout(laserTimer);
-  cameraStream?.getTracks().forEach(track => track.stop());
-  cameraStream = null;
+x12AddGlobalListener(document, 'visibilitychange', () => {
+  if (document.hidden) { x12ClearInterval(healthTimer); healthTimer = null; }
+  else if (!healthTimer) { void pollApiHealth(); healthTimer = x12SetInterval(pollApiHealth, X12_PING_INTERVAL_MS); }
+});
+window.addEventListener('pagehide', x12PagehideCleanup);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) { x12RestoreGlobalListeners(); x12StartPeriodicTimers(); }
 });
 start();
 // ===== ST v11 FINAL UPGRADES =====
@@ -934,7 +1145,7 @@ var X11_SHIFT_PRESETS = [
 var X11_CSV_HEADER = ['RecordType','Timestamp','ShiftLabel','ManifestID','EventOrAction','ItemCount','TotalWeightKg','TotalCostUSD','Status','Details'];
 function x11CsvSafeText(value) {
   var text = String(value == null ? '' : value);
-  return /^[\t\r\n ]*[=+\-@]/.test(text) ? "'" + text : text;
+  return (/^[=+\-@\t\r]/.test(text) || /^[\t\r\n ]+[=+\-@]/.test(text)) ? "'" + text : text;
 }
 function x11CsvEscapeCell(value,index) {
   var text = String(value == null ? '' : value);
@@ -1141,18 +1352,18 @@ function x11RunPaletteAction(action) {
       x11ResetConfirmUntil = Date.now() + 4000;
       showToast('Select Reset Trolley again within 4 seconds to confirm.');
       x11RenderPalette();
-      clearTimeout(x11ResetConfirmTimer);
-      x11ResetConfirmTimer = setTimeout(function() {
+      x12ClearTimeout(x11ResetConfirmTimer);
+      x11ResetConfirmTimer = x12SetTimeout(function() {
         x11ResetConfirmUntil = 0;
         if (x11PaletteOpen) x11RenderPalette();
       },4000);
       return;
     }
-    clearTimeout(x11ResetConfirmTimer);
+    x12ClearTimeout(x11ResetConfirmTimer);
     x11ResetConfirmUntil = 0;
   }
   x11ClosePalette(false);
-  setTimeout(function() {
+  x12SetTimeout(function() {
     if (action === 'run-live-shift') x11ClickControl('runLiveShiftButton');
     else if (action === 'quick-scan') x11ClickControl('quickScanButton');
     else if (action === 'unscanned-drop') x11ClickControl('unscannedButton');
@@ -1183,10 +1394,10 @@ function x11RunPaletteItem(item) {
   if (!item) return;
   if (item.kind === 'navigation') {
     x11ClosePalette(false);
-    setTimeout(function() { showView(item.view); },0);
+    x12SetTimeout(function() { showView(item.view); },0);
   } else if (item.kind === 'sku') {
     x11ClosePalette(false);
-    setTimeout(function() { void x11AddPaletteSku(item.sku); },0);
+    x12SetTimeout(function() { void x11AddPaletteSku(item.sku); },0);
   } else {
     x11RunPaletteAction(item.action);
   }
@@ -1237,12 +1448,14 @@ function x11ExportAuditCsv(button) {
   x11ExportPending = true;
   var exportButton = button || $('x11-export-audit');
   var oldHtml = exportButton ? exportButton.innerHTML : '';
+  x11ActiveExportButton = exportButton;
+  x11ActiveExportHtml = oldHtml;
   if (exportButton) { exportButton.disabled = true; exportButton.setAttribute('aria-busy','true'); }
   try {
     var rows = x11BuildAuditRows(new Date());
     var csv = x11BuildCsv(rows);
     var blob = new Blob([csv],{type:'text/csv;charset=utf-8'});
-    var url = URL.createObjectURL(blob);
+    var url = x12CreateObjectURL(blob);
     var anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = 'smart-trolley-audit-' + x11LocalFileStamp(new Date()) + '.csv';
@@ -1250,21 +1463,25 @@ function x11ExportAuditCsv(button) {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    setTimeout(function() { URL.revokeObjectURL(url); },1000);
+    x12SetTimeout(function() { x12RevokeObjectURL(url); },1000);
     if (exportButton) exportButton.textContent = 'Exported ✓';
     addJournal('Audit CSV exported (' + rows.length + ' rows)');
     showToast('Audit CSV downloaded.');
-    clearTimeout(x11ExportRestoreTimer);
-    x11ExportRestoreTimer = setTimeout(function() {
+    x12ClearTimeout(x11ExportRestoreTimer);
+    x11ExportRestoreTimer = x12SetTimeout(function() {
       if (exportButton) {
         exportButton.innerHTML = oldHtml;
         exportButton.disabled = false;
         exportButton.removeAttribute('aria-busy');
       }
+      x11ActiveExportButton = null;
+      x11ActiveExportHtml = '';
       x11ExportPending = false;
     },1400);
   } catch (error) {
     if (exportButton) { exportButton.innerHTML = oldHtml; exportButton.disabled = false; exportButton.removeAttribute('aria-busy'); }
+    x11ActiveExportButton = null;
+    x11ActiveExportHtml = '';
     x11ExportPending = false;
     showError('Could not create the audit CSV: ' + error.message);
   }
@@ -1294,12 +1511,7 @@ function x11BindFeatures() {
     event.preventDefault();
     x11ClosePalette(true);
   });
-  on('x11-command-palette','keydown',function(event) {
-    if (event.key === 'Tab' && x11PaletteOpen) {
-      event.preventDefault();
-      $('x11-palette-search') && $('x11-palette-search').focus();
-    }
-  });
+  on('x11-command-palette','keydown',function(event) { if (event.key === 'Tab' && x11PaletteOpen) x12TrapFocus(event, $('x11-command-palette')); });
   on('x11-shift-trigger','click',function() {
     if (x11ShiftMenuOpen) x11CloseShiftMenu(false);
     else x11OpenShiftMenu();
@@ -1331,28 +1543,18 @@ function x11BindFeatures() {
   delegate('view-floor','click','[data-x11-export]',function(event) { x11ExportAuditCsv(event.currentTarget); });
   on('shiftLabel','input',x11RenderShiftSwitcher);
   on('settingsShift','input',x11RenderShiftSwitcher);
-  document.addEventListener('pointerdown',function(event) {
+  x12AddGlobalListener(document, 'pointerdown',function(event) {
     var wrapper = document.querySelector('.x11-shift-switcher');
     if (x11ShiftMenuOpen && wrapper && event.target instanceof Node && !wrapper.contains(event.target)) x11CloseShiftMenu(false);
   });
-  document.addEventListener('keydown',function(event) {
+  x12AddGlobalListener(document, 'keydown',function(event) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       event.stopImmediatePropagation();
       x11TogglePalette();
       return;
     }
-    if (event.key === 'Escape' && x11PaletteOpen) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      x11ClosePalette(true);
-      return;
-    }
-    if (event.key === 'Escape' && x11ShiftMenuOpen) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      x11CloseShiftMenu(true);
-    }
+    if (event.key === 'Escape' && x12CloseTopLayer()) { event.preventDefault(); event.stopImmediatePropagation(); }
   },true);
 }
 
@@ -1424,26 +1626,42 @@ function x10SafeNumber(value, fallback = 0) {
 }
 function x10Escape(value) { return escapeHtml(String(value == null ? '' : value)); }
 function x10Percent(value) { return number(Math.round(x10SafeNumber(value) * 10) / 10, 1) + '%'; }
+function x10StoredText(value, fallback, maxLength = X12_MAX_STORED_TEXT) {
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback;
+  return String(value).replace(/[\u0000-\u001F\u007F-\u009F]/g, '').slice(0, maxLength) || fallback;
+}
+function x10StoredNumber(value, fallback, max = 100_000_000) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(max, parsed)) : fallback;
+}
 function x10NormalizeRecord(record) {
-  if (!record || typeof record !== 'object' || typeof record.manifestId !== 'string') return null;
-  const items = Array.isArray(record.items) ? record.items.map(item => {
-    const quantity = x10SafeNumber(item.quantity, 0);
-    const unitWeightKg = x10SafeNumber(item.unitWeightKg, 0), unitCost = x10SafeNumber(item.unitCost, 0);
-    return {sku:String(item.sku || ''),name:String(item.name || item.sku || 'Unknown item'),category:String(item.category || 'Uncategorized'),
-      hazardClass:String(item.hazardClass || 'Not specified'),quantity:quantity,unitWeightKg:unitWeightKg,unitCost:unitCost,
-      lineWeightKg:x10SafeNumber(item.lineWeightKg, unitWeightKg * quantity),lineCost:x10SafeNumber(item.lineCost, unitCost * quantity)};
-  }).filter(item => item.sku && item.quantity > 0) : [];
-  return {manifestId:record.manifestId,shiftLabel:String(record.shiftLabel || 'Active pick'),createdAt:String(record.createdAt || new Date(0).toISOString()),
-    totalItems:x10SafeNumber(record.totalItems, items.reduce((sum,item) => sum + item.quantity,0)),
-    totalWeightKg:x10SafeNumber(record.totalWeightKg, items.reduce((sum,item) => sum + item.lineWeightKg,0)),
-    totalCost:x10SafeNumber(record.totalCost, items.reduce((sum,item) => sum + item.lineCost,0)),
-    status:String(record.status || 'DISPATCHED'),items:items};
+  if (!record || typeof record !== 'object' || Array.isArray(record) || typeof record.manifestId !== 'string') return null;
+  const manifestId = x10StoredText(record.manifestId, '', 80);
+  if (!manifestId) return null;
+  const rawItems = Array.isArray(record.items) ? record.items.slice(0, X12_MAX_HISTORY_ITEMS) : [];
+  const items = rawItems.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const sku = x10StoredText(item.sku, '', 64), quantity = x10StoredNumber(item.quantity, 0, 1_000_000);
+    if (!sku || quantity <= 0) return null;
+    const unitWeightKg = x10StoredNumber(item.unitWeightKg, 0, 100_000), unitCost = x10StoredNumber(item.unitCost, 0, 10_000_000);
+    return {sku, name:x10StoredText(item.name, sku), category:x10StoredText(item.category, 'Uncategorized', 80),
+      hazardClass:x10StoredText(item.hazardClass, 'Not specified', 80), quantity, unitWeightKg, unitCost,
+      lineWeightKg:x10StoredNumber(item.lineWeightKg, unitWeightKg * quantity, 100_000_000),
+      lineCost:x10StoredNumber(item.lineCost, unitCost * quantity, 100_000_000)};
+  }).filter(Boolean);
+  return {manifestId, shiftLabel:x10StoredText(record.shiftLabel, 'Active pick', 80), createdAt:x10StoredText(record.createdAt, new Date(0).toISOString(), 40),
+    totalItems:x10StoredNumber(record.totalItems, items.reduce((sum,item) => sum + item.quantity, 0), 100_000_000),
+    totalWeightKg:x10StoredNumber(record.totalWeightKg, items.reduce((sum,item) => sum + item.lineWeightKg, 0), 100_000_000),
+    totalCost:x10StoredNumber(record.totalCost, items.reduce((sum,item) => sum + item.lineCost, 0), 100_000_000),
+    status:x10StoredText(record.status, 'DISPATCHED', 40), items};
 }
 function x10StorageRead() {
   try {
-    const raw = window.localStorage.getItem(X10_HISTORY_KEY), parsed = raw ? JSON.parse(raw) : [];
+    const raw = window.localStorage.getItem(X10_HISTORY_KEY);
+    if (raw && raw.length > X12_MAX_STORAGE_BYTES) throw new Error('Stored dispatch history exceeds the safe size limit.');
+    const parsed = raw ? JSON.parse(raw) : [];
     x10StorageUnavailable = false;
-    return Array.isArray(parsed) ? parsed.map(x10NormalizeRecord).filter(Boolean).slice(0,X10_HISTORY_MAX) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, X10_HISTORY_MAX).map(x10NormalizeRecord).filter(Boolean) : [];
   } catch (_) { x10StorageUnavailable = true; return []; }
 }
 function x10StorageWrite() {
@@ -1565,7 +1783,7 @@ function x10PrintManifest(record,statusLabel) {
     '<div class="x10-signature-row"><div class="x10-signature-cell"><span>PICKER</span></div><div class="x10-signature-cell"><span>SAFETY SUPERVISOR</span></div><div class="x10-signature-cell"><span>DISPATCH LEAD</span></div></div></div></article>';
   setHtml('x10-print-root',html);
   setHidden('x10-print-root',false);
-  requestAnimationFrame(() => window.print());
+  x12RequestAnimationFrame(() => window.print());
 }
 function x10BayCategory(category) {
   if (category === 'Mechanical' || category === 'Packaging') return 'a';
@@ -1602,6 +1820,8 @@ function x10RenderDeck() {
   const left = bays.a.kg + bays.c.kg / 2, right = bays.b.kg + bays.c.kg / 2;
   const leftPct = total > 0 ? left / total * 100 : 50, rightPct = total > 0 ? right / total * 100 : 50;
   setText('x10-balance-values',total > 0 ? 'L ' + x10Percent(leftPct) + ' · R ' + x10Percent(rightPct) : 'L —% · R —%');
+  $('x12-load-balance-meter')?.setAttribute('aria-valuenow', String(Math.round(Math.max(0, Math.min(100, rightPct)))));
+  $('x12-load-balance-meter')?.setAttribute('aria-valuetext', total > 0 ? 'Right side ' + x10Percent(rightPct) + ', left side ' + x10Percent(leftPct) : 'No trolley load');
   const balance = $('x10-balance-status'), marker = $('x10-balance-marker');
   const imbalance = total > 10 && Math.max(leftPct,rightPct) > 65;
   if (balance) {
@@ -1734,7 +1954,7 @@ function x10Refresh(payload) {
 }
 function x10ClearHistory(button) {
   if (button.dataset.x10ClearState === 'confirm') {
-    clearTimeout(x10ClearTimer);
+    x12ClearTimeout(x10ClearTimer);
     x10History = [];
     x10StorageWrite();
     x10RenderHistory();
@@ -1745,8 +1965,8 @@ function x10ClearHistory(button) {
   }
   button.dataset.x10ClearState = 'confirm';
   button.textContent = 'Confirm clear?';
-  clearTimeout(x10ClearTimer);
-  x10ClearTimer = setTimeout(() => { button.dataset.x10ClearState = ''; button.textContent = 'Clear History'; },3200);
+  x12ClearTimeout(x10ClearTimer);
+  x10ClearTimer = x12SetTimeout(() => { button.dataset.x10ClearState = ''; button.textContent = 'Clear History'; },3200);
 }
 function x10PositionTour() {
   const ring = $('x10-tour-ring'), step = x10TourSteps[x10TourIndex];
@@ -1764,15 +1984,15 @@ function x10PositionTour() {
   ring.hidden = false;
 }
 function x10ScheduleTourPosition() {
-  if (x10TourRaf) cancelAnimationFrame(x10TourRaf);
-  x10TourRaf = requestAnimationFrame(() => { x10TourRaf = 0; x10PositionTour(); });
+  if (x10TourRaf) x12CancelAnimationFrame(x10TourRaf);
+  x10TourRaf = x12RequestAnimationFrame(() => { x10TourRaf = 0; x10PositionTour(); });
 }
 function x10RemoveTourListeners() {
   if (x10TourScrollHandler) window.removeEventListener('scroll',x10TourScrollHandler,true);
   if (x10TourResizeHandler) window.removeEventListener('resize',x10TourResizeHandler);
   x10TourScrollHandler = null;
   x10TourResizeHandler = null;
-  if (x10TourRaf) cancelAnimationFrame(x10TourRaf);
+  if (x10TourRaf) x12CancelAnimationFrame(x10TourRaf);
   x10TourRaf = 0;
 }
 function x10CloseTour() {
@@ -1809,9 +2029,9 @@ function x10StartTour() {
   setHidden('x10-tour-ring',false);
   x10TourScrollHandler = () => x10ScheduleTourPosition();
   x10TourResizeHandler = () => x10ScheduleTourPosition();
-  window.addEventListener('scroll',x10TourScrollHandler,true);
-  window.addEventListener('resize',x10TourResizeHandler);
-  requestAnimationFrame(() => requestAnimationFrame(() => { x10SetTourStep(0); $('x10-tour-next')?.focus(); }));
+  window.addEventListener('scroll',x10TourScrollHandler,{capture:true,passive:true});
+  window.addEventListener('resize',x10TourResizeHandler,{passive:true});
+  x12RequestAnimationFrame(() => x12RequestAnimationFrame(() => { x10SetTourStep(0); $('x10-tour-next')?.focus(); }));
 }
 function x10HandleTourAction(action) {
   if (action === 'back') x10SetTourStep(x10TourIndex - 1);
@@ -1889,26 +2109,14 @@ function x10BindFeatures() {
     const button = event.target instanceof Element ? event.target.closest('[data-x10-tour-action]') : null;
     if (button && tour.contains(button)) x10HandleTourAction(button.dataset.x10TourAction);
   });
-  document.addEventListener('keydown',event => {
+  x12AddGlobalListener(document, 'keydown',event => {
     const dialog = $('x10-manifest-view'), tourDialog = $('x10-tour');
-    if (event.key === 'Escape' && dialog && !dialog.hidden) {
-      event.preventDefault(); event.stopImmediatePropagation(); x10CloseManifest(); return;
-    }
-    if (event.key === 'Escape' && tourDialog && !tourDialog.hidden) {
-      event.preventDefault(); event.stopImmediatePropagation(); x10CloseTour(); return;
-    }
-    if (event.key === 'Tab' && dialog && !dialog.hidden) {
-      const focusable = [...dialog.querySelectorAll('button:not(:disabled)')];
-      if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
-      const first = focusable[0], last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    }
+    if (event.key === 'Tab' && dialog && !dialog.hidden) x12TrapFocus(event, dialog);
     if (tourDialog && !tourDialog.hidden && tourDialog.contains(document.activeElement) && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
       event.preventDefault(); x10HandleTourAction(event.key === 'ArrowRight' ? 'next' : 'back');
     }
   },true);
-  window.addEventListener('afterprint',() => setHidden('x10-print-root',true));
+  x12AddGlobalListener(window, 'afterprint',() => setHidden('x10-print-root',true));
 }
 x11BindFeatures();
 x10BindFeatures();

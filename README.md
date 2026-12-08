@@ -1,151 +1,112 @@
 # Smart-Trolley
+Smart-Trolley is a stateless industrial pick console that evaluates warehouse trolley limits and handling alerts through a lightweight Express API.
 
-Smart-Trolley is an API-backed industrial pick console that checks each trolley against warehouse weight, budget, and material-compatibility rules.
-
-## Quick links
+## Live Links & Overview
 
 - **Live Demo:** https://smart-trolley-v7fm.onrender.com/
-- **GitHub:** https://github.com/CodexKatana/Smart-Trolley
-- **Hackathon vertical:** Industries
+- **GitHub Repository:** https://github.com/CodexKatana/Smart-Trolley
 
-## Problem and solution
+Smart-Trolley helps warehouse and factory teams assemble an industrial pick while checking configured weight, budget, and material-compatibility rules. Operators can add items from the preloaded catalog, review server-calculated metrics, and inspect warnings before dispatch. The browser sends the current trolley state with each request; the Express service validates the state and recalculates totals from its own catalog. The app also provides operational guidance, an action journal, a printable dispatch manifest, and lightweight floor and load visualizations.
 
-Warehouse and factory pick teams need to assemble parts quickly while keeping loads within capacity and avoiding unsafe material combinations. Smart-Trolley gives operators one responsive console for catalog scans, server-calculated limits, compatibility alerts, dispatch records, and shift guidance.
+## Chosen Vertical
 
-## Features
+**Industries — Smart Warehouse Pick Operations & Real-Time Safety Compliance.** Industrial teams need a quick way to assemble a pick while keeping loads within trolley capacity, controlling spend, and noticing incompatible materials before a trolley moves. Smart-Trolley puts those checks beside the active pick and requires a live evaluation before dispatch.
 
-### 01 · Command Center
+## Approach and Logic
 
-- API-driven item, weight, budget, and status metrics with a progress view.
-- Scan from the catalog, enter a SKU manually, run a demo scan, or simulate an unscanned drop.
-- Refusal resolution, rule alerts, active item list, and guarded dispatch flow.
-- Three-bay load model, balance indicator, and hazmat segregation dividers.
+The trolley is stateless on the server: the browser submits the current limits, context note, and item quantities for each evaluation. `trolleyEngine.js` resolves every SKU against the preloaded catalog and derives weight, cost, category, and hazard data from that catalog. It returns `WITHIN_LIMIT`, `NEAR_LIMIT`, or `LIMIT_EXCEEDED` plus the calculated totals and active alerts.
 
-### 02 · SKU Catalog
+The engine uses `OVERWEIGHT` and `OVER_BUDGET` for exceeded limits, `WEIGHT_NEAR_LIMIT` and `BUDGET_NEAR_LIMIT` when utilization reaches 80 percent, and `INCOMPATIBLE_ITEMS` when Chemical/Hazmat is mixed with Electrical or Packaging. The unscanned-drop refusal is a browser-side dispatch hold: it sets the Optical Camera Bar to alert, adds a journal entry, and must be resolved with a clean catalog scan. It is not an engine alert code or a persisted server state.
 
-- Search by SKU, product name, category, or hazard class.
-- Filter by industrial category and add a catalog item directly to the trolley.
-- Command Palette SKU results use the same loaded catalog and add one item per selection.
+The three-bay trolley model groups Mechanical and Packaging in Bay A, Electrical and Safety in Bay B, and Chemical/Hazmat in isolated Bay C. For its center-of-gravity estimate, half of Bay C's weight is added to each side: left = Bay A + Bay C / 2; right = Bay B + Bay C / 2. The display marks imbalance when total load exceeds 10 kg and either side carries more than 65 percent of the calculated load. This is a visual handling aid based on catalog weights, not a physical load-cell reading.
 
-### 03 · Floor & Scan Log
+Ops AI Advisor uses the server-recalculated trolley state, alerts, and context note. When `GEMINI_API_KEY` or `OPENAI_API_KEY` is configured, the server requests a concise recommendation with an eight-second timeout; when no key is configured or a provider fails, deterministic rule-based guidance still returns.
 
-- Warehouse zones highlight from the trolley's current categories.
-- Timestamped session journal, dispatch history, and manifest viewer.
-- Inline SVG category donut and weight/budget utilization sparkline.
-- Audit CSV export with the current snapshot, journal, and saved dispatch history.
-
-### 04 · Ops AI Advisor
-
-- Quick operational prompts and a concise recommendation for the current trolley.
-- Uses the configured Gemini or OpenAI key when available; the server provides a deterministic rule-based fallback when no key is set or an external request fails.
-
-### 05 · Safety & SOP Manual
-
-- Expandable procedures for hazmat segregation, load limits, electrical handling, and overload escalation.
-
-### 06 · Limits & Settings
-
-- Apply weight and budget limits, a shift label, and a context note through the evaluation API.
-- Reduced Motion preference and trolley reset controls.
-- Top-bar shift preset switcher for the three prepared warehouse scenarios.
-
-### Flagship features
-
-- Trolley Deck, load balance, and Chemical/Hazmat segregation breach display.
-- Code 39 dispatch manifest, print/save PDF, and browser-persisted dispatch history.
-- Inline SVG analytics: category donut and utilization sparkline.
-- Guided Demo tour and Command Palette (Ctrl+K / ⌘K).
-- Live Shift Preset Switcher and CSV audit export.
-- Keyboard focus support, skip link, responsive layouts, and Reduced Motion support.
-
-## System architecture
+## How the Solution Works
 
 ![Smart-Trolley System Architecture](docs/architecture.svg)
 
-The browser sends the current trolley state with each evaluate request; the Express API validates it and calculates metrics and rule alerts through trolleyEngine.js. Trolley state is not stored in a database. The analyze endpoint validates the supplied state and uses an external model only when a supported key is configured; otherwise, or when that request fails, it returns a deterministic recommendation based on limits, selected items, alerts, and context.
+The browser loads the single-host Express app and catalog, then sends `/api/trolley/evaluate` requests with the current state and requested action. Express structurally validates the request, whitelists accepted fields, and calls `trolleyEngine.js` to recompute all results. The browser renders the returned state and metrics, updates the active zones and session journal, and sends `/api/trolley/analyze` when the operator requests guidance. Dispatch performs a fresh evaluation before it opens the manifest flow.
 
-## Safety rules
+### API Endpoints
 
-The engine applies these checks to the submitted trolley state:
+| Method | Path | Purpose | Request | Response | Status codes |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/api/health` | Service health check | None | `{ ok, status }` | 200 |
+| GET | `/api/catalog` | Read the 10-SKU catalog | None | `{ ok, catalog }` | 200 |
+| POST | `/api/trolley/evaluate` | Stateless trolley evaluation | `{ action, state, item }` for add/remove; `{ action: "updateConfig", state, config, shiftLabel }`; `{ action: "quickScan", state, items }`; `{ action: "reset" }` | `{ ok, state, metrics, alerts }` | 200 valid; 400 invalid; 405 wrong method; 429 rate limited |
+| POST | `/api/trolley/analyze` | Operational recommendation | `{ state, metrics, alerts, contextNote }`; client metrics and alerts are recalculated server-side | `{ ok, recommendation, source }` | 200 valid; 400 invalid; 405 wrong method; 429 rate limited |
 
-- Rejects missing fields, unknown SKUs, non-positive quantities, and invalid or negative limits.
-- Sets LIMIT_EXCEEDED when weight or cost exceeds its configured limit.
-- Sets NEAR_LIMIT and adds a warning when weight or budget utilization reaches 80% without exceeding the limit.
-- Adds a compatibility warning when Chemical/Hazmat items are combined with Electrical or Packaging items.
-- Returns calculated item count, weight, cost, utilization, remaining capacity, status, and alerts from the API.
+The five evaluate actions are `add`, `remove`, `updateConfig`, `quickScan`, and `reset`. Unknown API paths return JSON 404 responses. All frontend API paths are relative to the host serving the page.
 
-The frontend blocks dispatch for an empty trolley, a LIMIT_EXCEEDED status, or an unresolved simulated unscanned drop. The compatibility rule is an engine warning; operators should resolve the segregation alert under their site procedure before transport.
+### Workspace Views and Hardware-Inspired Controls
 
-## API endpoints
+- **01 Command Center:** server-backed KPI cards, Optical Camera Bar, scan/add controls, Quick Scan, Rapid Shelf Scanner, simulated unscanned-drop refusal and resolution, active alerts, scanned-item table, three-bay model, and guarded Complete & Dispatch Pick flow.
+- **02 SKU Catalog:** searchable and filterable catalog cards with one-click item addition.
+- **03 Floor & Scan Log:** four live warehouse zones, a chronological session journal, category chart, utilization sparkline, dispatch history, and audit CSV export.
+- **04 Ops AI Advisor:** operational guidance buttons, shift context, and a generated recommendation.
+- **05 Safety & SOP Manual:** expandable procedures for hazmat segregation, load limits, electrical handling, and overload escalation.
+- **06 Limits & Settings:** weight and budget controls, shift label and context, Reduced Motion preference, and trolley reset.
+- The Optical Camera Bar shows ready, near-limit, or alert status based on the latest trolley evaluation and any unresolved unscanned drop. Live Cam requests webcam access only after the operator opens it and falls back to an inline scan simulator if access is unavailable. Run Live Shift performs a short API-backed demo sequence; Pick Slip downloads the active summary; Beep toggles optional scan sounds. Dispatch produces a Code 39 manifest that can be printed or saved as PDF.
 
-| Method | Path | Purpose | Request body summary | Response |
-| --- | --- | --- | --- | --- |
-| GET | /api/health | Service health check | None | { ok, status } |
-| GET | /api/catalog | Read the preloaded 10-SKU catalog | None | { ok, catalog } |
-| POST | /api/trolley/evaluate | Stateless trolley evaluation | action plus current state; add / remove use item: { sku, quantity }; updateConfig uses config; quickScan uses an items array; reset clears the trolley | { ok, state, metrics, alerts } |
-| POST | /api/trolley/analyze | Operational recommendation | { state, metrics, alerts, contextNote } | { ok, recommendation, source } |
+### Security
 
-Supported evaluation actions are add, remove, updateConfig, reset, and quickScan.
+`server.js` disables the Express fingerprint header and applies security headers, same-origin CSP, HTTPS-only HSTS, API no-store caching, a 16 KB JSON limit, bounded request validation, and a per-IP sliding-window API rate limit. Error responses use clean JSON without stack traces. The engine derives item properties and totals from the server catalog. Frontend strings are written as text or passed through the shared `escapeHtml` helper before HTML rendering; dispatch history loaded from `localStorage` is size-bounded, shape-checked, normalized, and escaped.
 
-## Keyboard shortcuts
+### Accessibility
 
-| Shortcut | Action |
+The console includes a keyboard-first skip link, one named main landmark, semantic headings and tables, associated field labels, inline validation, polite status and deduplicated critical announcement regions, and current/expanded states for navigation and disclosures. Modal layers manage initial focus, keyboard focus cycling, Escape dismissal, and focus return. Visible focus indicators and high-contrast control borders support keyboard use; touch controls remain at least 40 px tall on smaller screens. Both the Reduced Motion setting and the operating-system preference reduce motion and smooth scrolling.
+
+### Quality, Testing & Efficiency
+
+| Evaluation parameter | Concrete implementation |
 | --- | --- |
-| Ctrl+K / ⌘K | Open or close the Command Palette |
-| Escape | Close the topmost open layer |
-| Enter in Manual SKU or Quantity | Submit Scan / Add Item |
-| ArrowUp / ArrowDown / Enter | Move through and select a Command Palette or Shift Switcher option |
-| ArrowLeft / ArrowRight | Move through the Guided Demo tour when it is open |
+| Code Quality | CommonJS Express app factory, documented engine and route logic, bounded validation helpers, and clear error envelopes in `server.js` and `trolleyEngine.js`. |
+| Problem Statement Alignment | Stateless industrial pick evaluation, a 10-SKU catalog, safety alerts, warehouse zones, and dispatch flow across `public/` and the API. |
+| Security | Security middleware, request limits and rate limiting, server-derived metrics, escaped dynamic rendering, and sanitized local dispatch history. |
+| Testing | Zero-dependency Node test suite in `tests/trolleyEngine.test.js`, `tests/api.test.js`, and `tests/frontend.static.test.js`; 101 automated cases cover calculations, API contracts, security, and static accessibility checks. |
+| Efficiency | No frontend build step or new dependency; static assets use one-hour caching, the HTML revalidates, background health polling pauses while hidden, and timers, object URLs, streams, and global listeners have cleanup paths. |
+| Accessibility | Semantic landmarks, WCAG contrast targets, keyboard-accessible dialogs and controls, screen-reader announcements, validation descriptions, and reduced-motion handling. |
 
-## Local setup (Windows PowerShell)
+## Assumptions Made
 
-Prerequisites: Node.js 18 or newer. The project does not declare a stricter Node version in package.json.
+- Trolley state is client-managed and is re-verified by the server on every API request; no database is required.
+- The application uses a preloaded catalog of 10 industrial SKUs as its item source.
+- Optical and load-balance indicators are simulations based on catalog and API data; the Live Cam can optionally use the browser webcam.
+- Dispatch history is stored in the current browser's `localStorage`; it is not shared across users or devices.
+- Ops AI Advisor always has deterministic fallback guidance when an external LLM key is not configured or a provider request fails.
+
+## Local Setup & Automated Testing
+
+Prerequisites: Node.js 18 or newer. The project uses built-in `fetch` and `node:test`; `package.json` does not declare an `engines` requirement.
+
+In Windows PowerShell:
 
 ~~~powershell
 cd "C:\Users\krish\Documents\Promt WARS\Smart-Trolley"
 npm install
+npm test
 npm start
 ~~~
 
-The start script runs node server.js. The default port is 3000; set PORT for another host-provided port. Open http://localhost:3000 after the service starts.
+The server listens on port 3000 by default. Set `PORT` to use a host-provided port. No environment variable is required for local operation; optional provider configuration is listed here.
 
-## Project structure
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `PORT` | HTTP listening port | `3000` |
+| `NODE_ENV` | Runtime mode; `test` disables the limiter and server logs | unset in normal local start
+| `GEMINI_API_KEY` | Optional Gemini recommendation provider | unset; deterministic fallback |
+| `OPENAI_API_KEY` | Optional OpenAI recommendation provider | unset; deterministic fallback |
+| `OPENAI_MODEL` | Optional OpenAI model name | `gpt-4o-mini` |
 
-~~~text
-Smart-Trolley/
-├── docs/
-│   └── architecture.svg
-├── public/
-│   ├── app.js
-│   ├── index.html
-│   └── styles.css
-├── .env.example
-├── .gitignore
-├── package-lock.json
-├── package.json
-├── README.md
-├── server.js
-└── trolleyEngine.js
-~~~
+The automated suite has 101 built-in test cases across three files: engine catalog, calculation, compatibility, validation, purity, and determinism checks; API contract, security-header, cache, body-limit, route, limiter, and child-process deployment checks; and static DOM, accessibility, CSP, dark-theme, cache-buster, and `escapeHtml` checks.
 
-## Deployment
+### 30-Second Judge Walkthrough
 
-The application is deployed on Render and is set to auto-deploy from the main branch. The live service is available at the demo link above.
+1. In **01 Command Center**, click **Run Live Shift**; watch the API-backed item, weight, cost, and status cards update and review the hazmat/electrical alert.
+2. Open **02 SKU Catalog**, search a product name, and select **+ Add 1 to Trolley**; confirm the item row and live metrics update.
+3. Open **03 Floor & Scan Log**; check the active zone highlight and scan journal, then select **Export Audit CSV** to download the current audit.
+4. Return to **01 Command Center**, select **Complete & Dispatch Pick**, then **Confirm dispatch**; review the saved Code 39 manifest and select **Print / Save PDF** or start a fresh pick.
+5. In **04 Ops AI Advisor**, select **Generate recommendation** and review the returned guidance; expand a procedure in **05 Safety & SOP Manual** and test **Reduced motion** in **06 Limits & Settings**.
 
-## Hackathon compliance
-
-- Vanilla HTML, CSS, and JavaScript with inline SVG; no frontend build step.
-- Existing Express dependencies only; no extra npm packages were added for the UI.
-- No CDN libraries, external fonts, video, or heavy raster assets.
-- Relative /api/... requests let the frontend use the same host as the Express server.
-- The project stays well under 10 MB.
-
-## 30-Second Judge Walkthrough
-
-1. In **01 Command Center**, click **Run Live Shift**. Watch the API-backed KPIs, three trolley bays, load-balance meter, Floor Zones, and the Chemical/Hazmat compatibility warning update.
-2. Choose **Shift C - Precision Inspection** from the top-bar Shift Switcher. The API re-evaluates the same pick against the 60 kg and $750 limits and refreshes the live metrics.
-3. Open **03 Floor & Scan Log**. Switch the donut between **Weight (kg)** and **Cost ($)**, inspect the utilization sparkline and **80% caution** line, then press **⬇ Export Audit CSV**.
-4. Return to **01 Command Center** and resolve the compatibility warning according to the displayed item list. Select **Complete & Dispatch Pick**, review the snapshot, then confirm. The saved manifest appears in Dispatch History with its Code 39 barcode and **Print / Save PDF** control.
-5. Open **04 Ops AI Advisor** and select **Generate recommendation** to see the live operational summary. The **05 Safety & SOP Manual** and **06 Limits & Settings** views contain the expandable procedures and Reduced Motion setting.
-
-**Bonus:** Press Ctrl+K / ⌘K to find navigation, actions, or a catalog SKU; select **★ Guided Demo** for the walkthrough.
+**Bonus:** Use **★ Guided Demo** for the walkthrough or press **Ctrl+K / ⌘K** to search commands, shifts, and catalog SKUs.
