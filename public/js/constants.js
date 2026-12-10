@@ -47,5 +47,10 @@ export const PALETTE_ACTIONS = Object.freeze([
   { group: 'Operations Actions', label: 'Start Guided Demo Tour', kind: 'action', action: 'guided-tour', description: 'Start the four-stop guided walkthrough.', keywords: 'tour walkthrough' },
   { group: 'Operations Actions', label: 'Export Audit CSV', kind: 'action', action: 'export-csv', description: 'Download the current snapshot, journal and dispatch history.', keywords: 'csv audit download' },
   { group: 'Operations Actions', label: 'Download Pick Slip', kind: 'action', action: 'pick-slip', description: 'Download a text pick slip for the current trolley.', keywords: 'pick slip file' },
-  { group: 'Operations Actions', label: 'Reset Trolley', kind: 'action', action: 'reset-trolley', description: 'Clear the current pick after a second confirmation.', keywords: 'clear start over' }
+  { group: 'Operations Actions', label: 'Reset Trolley', kind: 'action', action: 'reset-trolley', description: 'Clear the current pick after a second confirmation.', keywords: 'clear start over' },
+  { group: 'Visual Effects', label: 'Toggle FX · Glass Shatter', kind: 'fx-toggle', effect: 'glassShatter', description: 'Enable or disable impact shards and critical alert effects.', keywords: 'motion effects shards' },
+  { group: 'Visual Effects', label: 'Toggle FX · Silk Page', kind: 'fx-toggle', effect: 'silkPage', description: 'Enable or disable the workspace transition curtain.', keywords: 'motion effects page transition' },
+  { group: 'Visual Effects', label: 'Toggle FX · Flashlight Mode', kind: 'fx-toggle', effect: 'flashlightMode', description: 'Toggle the pointer-following inspection headlamp.', keywords: 'motion effects spotlight alt f' },
+  { group: 'Visual Effects', label: 'Toggle FX · Pour Scroll', kind: 'fx-toggle', effect: 'pourScroll', description: 'Enable or disable liquid scroll progress and inertia.', keywords: 'motion effects scroll' },
+  { group: 'Visual Effects', label: 'Toggle FX · Pond Ripple', kind: 'fx-toggle', effect: 'pondRipple', description: 'Enable or disable click and tap ripples.', keywords: 'motion effects click tap' }
 ]);

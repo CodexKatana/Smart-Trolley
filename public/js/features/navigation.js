@@ -13,7 +13,7 @@ export function showView(app, name) {
   });
   document.getElementById('viewCrumb').textContent = target.dataset.title || 'Operations';
   closeDrawer();
-  window.scrollTo({ top: 0, behavior: app.reducedMotion ? 'auto' : 'smooth' });
+  window.scrollTo({ top: 0, behavior: app.initializing || app.reducedMotion ? 'auto' : 'smooth' });
 }
 
 /** Close the responsive navigation drawer. @returns {void} Nothing. */
@@ -28,9 +28,9 @@ export function closeDrawer() {
 export function bindNavigation(app) {
   document.getElementById('sidebar')?.addEventListener('click', event => {
     const button = event.target.closest('.nav-link');
-    if (button) showView(app, button.dataset.view);
+    if (button) app.showView(button.dataset.view);
   });
-  document.querySelector('.brand')?.addEventListener('click', event => { event.preventDefault(); showView(app, 'command'); });
+  document.querySelector('.brand')?.addEventListener('click', event => { event.preventDefault(); app.showView('command'); });
   document.getElementById('sidebarToggle')?.addEventListener('click', () => toggleSidebar());
   document.getElementById('drawerShade')?.addEventListener('click', closeDrawer);
   document.addEventListener('keydown', event => {
@@ -41,7 +41,7 @@ export function bindNavigation(app) {
     closeDrawer();
   });
   document.getElementById('quickbarAlerts')?.addEventListener('click', () => {
-    showView(app, 'command');
+    app.showView('command');
     requestAnimationFrame(() => document.getElementById('activeAlerts')?.scrollIntoView({ behavior: app.reducedMotion ? 'auto' : 'smooth', block: 'center' }));
   });
 }

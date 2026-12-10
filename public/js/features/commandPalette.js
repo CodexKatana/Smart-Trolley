@@ -32,7 +32,7 @@ function renderPalette(app) {
   const host = document.getElementById('x11-palette-list');
   const empty = document.getElementById('x11-palette-empty');
   if (!host) return;
-  const groups = ['Navigation', 'Operations Actions', 'SKU Catalog'];
+  const groups = ['Navigation', 'Operations Actions', 'Visual Effects', 'SKU Catalog'];
   host.innerHTML = groups.map(group => {
     const rows = items.map((item, index) => ({ item, index })).filter(row => row.item.group === group);
     return rows.length ? `<section><h3 class="x11-palette-group">${escapeHtml(group)}</h3>${rows.map(row => rowMarkup(row.item, row.index)).join('')}</section>` : '';
@@ -89,6 +89,7 @@ function resetAction(app) {
 
 function runAction(app, item) {
   if (app.mutationPending || app.summaryPending) return;
+  if (item.kind === 'fx-toggle') { closePalette(app, false); app.setTimeout(() => app.features.fx?.toggle(item.effect), 0); return; }
   if (item.action === 'reset-trolley' && !resetAction(app)) return;
   closePalette(app, false);
   const actions = {

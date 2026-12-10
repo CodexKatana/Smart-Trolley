@@ -14,6 +14,7 @@ import { bindExports } from './features/exports.js';
 import { bindAnalytics } from './features/analytics.js';
 import { bindCommandPalette } from './features/commandPalette.js';
 import { bindTour } from './features/tour.js';
+import { bindEffects } from './features/fx.js';
 import { bindSopAccordions, syncSopAccordions } from './views/sop.js';
 import { renderCommand } from './views/command.js';
 import { populateCatalog, renderCatalog, renderProductPreview } from './views/catalog.js';
@@ -44,7 +45,7 @@ function createApp() {
   const app = {
     state: { maxWeightKg: preferences.maxWeightKg ?? DEFAULT_CONFIG.maxWeightKg, maxBudget: preferences.maxBudget ?? DEFAULT_CONFIG.maxBudget, contextNote: preferences.contextNote ?? DEFAULT_CONFIG.contextNote, items: [] }, catalog: [], metrics: null, alerts: [], activeView: 'command', activeFilter: 'All',
     shiftLabel: preferences.shiftLabel || presetA.label, initialBeepEnabled: preferences.beepEnabled !== false, journal: [], journalLog: [], mutationPending: false, summaryPending: false,
-    unscannedDrop: false, shiftRunning: false, shiftToken: 0, reducedMotion: preferences.reducedMotion ?? Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    unscannedDrop: false, shiftRunning: false, shiftToken: 0, initializing: true, reducedMotion: preferences.reducedMotion ?? Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches),
     lastCriticalSignature: '', features: {}, storage, timers, healthTimer: null, clockTimer: null, toastTimer: null, latencyPending: false,
     preferences() { return { shiftLabel: app.shiftLabel, reducedMotion: app.reducedMotion, beepEnabled: app.features.beep?.isEnabled() ?? app.initialBeepEnabled, maxWeightKg: app.state.maxWeightKg, maxBudget: app.state.maxBudget, contextNote: app.state.contextNote }; },
     currentState() { return { maxWeightKg: app.state.maxWeightKg, maxBudget: app.state.maxBudget, contextNote: app.state.contextNote, items: app.state.items.map(item => ({ ...item })) }; },
@@ -52,7 +53,7 @@ function createApp() {
     setTimeout: timers.timeout, clearTimeout: timers.clearTimeout, setInterval: timers.interval, clearInterval: timers.clearInterval,
     evaluate: null, analyze: null, syncSettings: () => syncSettings(app),
     syncJournalAndItems() { renderJournal(app); renderCommand(app); },
-    showView: name => showView(app, name), showError: message => showError(app, message), clearError: () => clearError(), toast: message => showToast(app, message),
+    showView: name => { const changed = app.activeView !== name; showView(app, name); if (changed) { app.features.fx?.close(false); app.features.fx?.transitionPage(); } }, showError: message => showError(app, message), clearError: () => clearError(), toast: message => showToast(app, message),
     refreshMutationState() { setMutationPending(app, app.mutationPending); },
     addJournal: message => appendJournal(app, message), renderAll: () => renderAll(app), resetTrolley: message => resetTrolley(app, message)
   };
@@ -66,6 +67,7 @@ function renderAll(app) {
   renderZones(app);
   renderJournal(app);
   app.features.analytics?.refresh(app.lastAction || '', app.sequence || 0);
+  app.features.fx?.syncCriticalState();
   if (app.mutationPending) setMutationPending(app, true);
 }
 
@@ -93,6 +95,7 @@ async function evaluate(app, action, extra = {}, journalMessage = '') {
     app.alerts = payload.alerts;
     app.lastAction = action;
     app.sequence = (app.sequence || 0) + 1;
+    if (action === 'reset' && !app.initializing) app.features.fx?.onReset();
     document.getElementById('dispatchBlock').hidden = true;
     if (action === 'reset') { app.unscannedDrop = false; document.getElementById('refusalBanner').hidden = true; }
     app.syncSettings();
@@ -219,11 +222,13 @@ function bindCore(app) {
 
 async function initialize() {
   const app = createApp();
+  window.addEventListener('pageshow', () => window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'auto' })), { once: true });
   app.dialogs = createDialogController(document.querySelector('.app-frame'));
   app.evaluate = (action, extra, message) => evaluate(app, action, extra, message);
   app.analyze = body => analyzeTrolley(body);
   portalDialogs();
   bindLiveOps(app);
+  bindEffects(app);
   if (app.features.beep && !app.initialBeepEnabled) app.features.beep.setEnabled(false);
   bindAnalytics(app);
   bindDispatch(app);
@@ -241,8 +246,8 @@ async function initialize() {
   syncSopAccordions();
   app.showView('command');
   startTimers(app);
-  try { await loadData(app); }
-  catch (error) { setConnection(false); showError(app, `Could not connect to the Smart-Trolley API: ${error.message}`); setText(document.getElementById('catalogCount'), 'CATALOG UNAVAILABLE'); }
+  try { await loadData(app); app.initializing = false; app.features.fx?.syncCriticalState(); }
+  catch (error) { app.initializing = false; setConnection(false); showError(app, `Could not connect to the Smart-Trolley API: ${error.message}`); setText(document.getElementById('catalogCount'), 'CATALOG UNAVAILABLE'); }
 }
 
 if (typeof document !== 'undefined') void initialize();

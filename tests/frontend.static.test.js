@@ -72,9 +72,9 @@ describe('Smart-Trolley frontend static audits', () => {
     assert.deepEqual([...new Set(missing)], []);
   });
 
-  it('uses the v13 cache bust and preserves the protected camera-bar block once', () => {
-    assert.match(html, /href="\/styles\.css\?v=13"/);
-    assert.match(html, /src="js\/main\.js\?v=13"/);
+  it('uses the v14 cache bust and preserves the protected camera-bar block once', () => {
+    assert.match(html, /href="\/styles\.css\?v=14"/);
+    assert.match(html, /src="js\/main\.js\?v=14"/);
     assert.equal((html.match(/<!-- ST_CAM_FIX_START -->/g) || []).length, 1);
     assert.equal((html.match(/<!-- ST_CAM_FIX_END -->/g) || []).length, 1);
   });
